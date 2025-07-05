@@ -4,13 +4,13 @@
 
   <parent>
     <groupId>com.filipmikolajzeglen</groupId>
-    <artifactId>fmz-maven-common-parent</artifactId>
-    <version>1.0.2</version>
+    <artifactId>fmz-parent</artifactId>
+    <version>2.0.3</version>
   </parent>
 
   <groupId>com.filipmikolajzeglen.cqrs</groupId>
   <artifactId>fmz-cqrs-micronaut</artifactId>
-  <version>1.0.4-SNAPSHOT</version>
+  <version>1.0.5</version>
 
   <name>FMZ - CQRS - Micronaut</name>
   <url>https://github.com/filipmikolajzeglen</url>
@@ -60,18 +60,15 @@
     <dependency>
       <groupId>com.filipmikolajzeglen.cqrs</groupId>
       <artifactId>fmz-cqrs-core</artifactId>
-      <version>1.1.0</version>
     </dependency>
     <dependency>
       <groupId>com.filipmikolajzeglen.cqrs</groupId>
       <artifactId>fmz-cqrs-persistence</artifactId>
-      <version>1.3.0</version>
     </dependency>
 
     <dependency>
       <groupId>jakarta.persistence</groupId>
       <artifactId>jakarta.persistence-api</artifactId>
-      <version>3.2.0</version>
       <optional>true</optional>
     </dependency>
 
