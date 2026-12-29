@@ -2,7 +2,9 @@ package com.filipmikolajzeglen.cqrs.micronaut;
 
 import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseCommandHandler;
 import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseQueryHandler;
+import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseSuperCommandHandler;
 import io.micronaut.context.annotation.Factory;
+import io.micronaut.context.annotation.Requires;
 import jakarta.inject.Singleton;
 import jakarta.persistence.EntityManager;
 
@@ -13,6 +15,7 @@ import jakarta.persistence.EntityManager;
  * These beans allow the CQRS dispatcher to handle persistence commands and queries.
  */
 @Factory
+@Requires(classes = EntityManager.class, beans = EntityManager.class)
 public class MicronautPersistenceModuleConfiguration
 {
     /**
@@ -37,5 +40,11 @@ public class MicronautPersistenceModuleConfiguration
     public DatabaseCommandHandler<?> databaseCommandHandler(EntityManager entityManager)
     {
         return new DatabaseCommandHandler<>(entityManager);
+    }
+
+    @Singleton
+    public DatabaseSuperCommandHandler databaseSuperCommandHandler(EntityManager entityManager)
+    {
+        return new DatabaseSuperCommandHandler(entityManager);
     }
 }

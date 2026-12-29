@@ -1,25 +1,40 @@
 package com.filipmikolajzeglen.cqrs.micronaut
 
 import com.filipmikolajzeglen.cqrs.core.Dispatcher
-import io.micronaut.runtime.EmbeddedApplication
-import io.micronaut.test.extensions.spock.annotation.MicronautTest
-import jakarta.inject.Inject
+import com.filipmikolajzeglen.cqrs.core.ResultStrategy
+import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseCommandHandler
+import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseSuperCommandHandler
+import io.micronaut.context.ApplicationContext
+import jakarta.persistence.EntityManager
 import spock.lang.Specification
 
-@MicronautTest
 class MicronautDispatcherConfigurationSpec extends Specification {
+   def 'create dispatcher and execute handlers without a persistence unit'() {
+      given:
+      def ctx = ApplicationContext.run()
+      def dispatcher = ctx.getBean(Dispatcher)
 
-    @Inject
-    EmbeddedApplication<?> application
+      expect:
+      ctx.getBean(SampleCommandHandler)
+      ctx.getBean(SampleQueryHandler)
+      !ctx.containsBean(DatabaseCommandHandler)
+      dispatcher.execute(new SampleCommand('test')) == 'Handled command: test'
+      dispatcher.perform(new SampleQuery('test'), ResultStrategy.single()) == 'Result for: test'
 
-    def 'should create dispatcher and sample handlers beans'() {
-        given:
-        def context = application.applicationContext
+      cleanup:
+      ctx.close()
+   }
 
-        expect:
-        // The Dispatcher bean stopped being created in the test, but it should work. For this reason, the library version is marked as UNSTABLE.
-         context.getBean(Dispatcher) != null
-        context.getBean(SampleCommandHandler) != null
-        context.getBean(SampleQueryHandler) != null
-    }
+   def 'include persistence handlers with an EntityManager'() {
+      given:
+      def ctx = ApplicationContext.builder().singletons(Stub(EntityManager)).start()
+
+      expect:
+      ctx.getBean(DatabaseCommandHandler)
+      ctx.getBean(DatabaseSuperCommandHandler)
+      ctx.getBean(Dispatcher)
+
+      cleanup:
+      ctx.close()
+   }
 }

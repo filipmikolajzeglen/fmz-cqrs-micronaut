@@ -1,0 +1,79 @@
+package com.filipmikolajzeglen.cqrs.micronaut
+
+import com.filipmikolajzeglen.cqrs.core.*
+import io.micronaut.context.ApplicationContext
+import io.micronaut.transaction.TransactionOperations
+import spock.lang.Specification
+
+class MicronautTransactionsSpec extends Specification {
+   def ctx = ApplicationContext.run([
+         'datasources.default.url': 'jdbc:h2:mem:' + UUID.randomUUID(),
+         'datasources.default.driver-class-name': 'org.h2.Driver'
+   ])
+   def tx = ctx.getBean(TransactionOperations)
+   def dispatcher = ctx.getBean(Dispatcher)
+
+   def cleanup() {
+      ctx.close()
+   }
+
+   def 'use managed transaction interceptors and roll back failed writes'() {
+      given:
+      tx.executeWrite { status ->
+         status.connection.createStatement().withCloseable { it.execute('create table entry_log (id int)') }
+      }
+
+      expect:
+      !tx.findTransactionStatus().present
+      dispatcher.perform(new ReadMode(tx: tx), ResultStrategy.single())
+      dispatcher.execute(new Store(tx: tx)) == 1
+
+      when:
+      dispatcher.execute(new Store(tx: tx, fail: true))
+
+      then:
+      def error = thrown(IllegalStateException)
+      error.message == 'abort'
+      !tx.findTransactionStatus().present
+      tx.executeRead { status ->
+         status.connection.createStatement().withCloseable { statement ->
+            statement.executeQuery('select count(*) from entry_log').withCloseable { rows ->
+               rows.next()
+               rows.getInt(1)
+            }
+         }
+      } == 1
+   }
+
+   static class Store extends AutonomousCommand<Integer> {
+      TransactionOperations tx
+      boolean fail
+
+      protected Integer execute(AutonomousCommandContext context) {
+         def status = tx.findTransactionStatus().orElseThrow()
+         assert !status.transactionDefinition.isReadOnly().orElse(false)
+         def n = status.connection.createStatement().withCloseable { it.executeUpdate('insert into entry_log values (1)') }
+         assert context.perform(new SameConnection(tx: tx, expected: status.connection), ResultStrategy.single())
+         if (fail) throw new IllegalStateException('abort')
+         return n
+      }
+   }
+
+   static class ReadMode extends AutonomousQuery<Boolean> {
+      TransactionOperations tx
+
+      protected <R> R perform(AutonomousQueryContext context, ResultStrategy<Boolean, R> strategy) {
+         def status = tx.findTransactionStatus().orElseThrow()
+         return strategy.expandSingle(status.transactionDefinition.isReadOnly().orElse(false))
+      }
+   }
+
+   static class SameConnection extends AutonomousQuery<Boolean> {
+      TransactionOperations tx
+      java.sql.Connection expected
+
+      protected <R> R perform(AutonomousQueryContext context, ResultStrategy<Boolean, R> strategy) {
+         return strategy.expandSingle(tx.findTransactionStatus().orElseThrow().connection.is(expected))
+      }
+   }
+}

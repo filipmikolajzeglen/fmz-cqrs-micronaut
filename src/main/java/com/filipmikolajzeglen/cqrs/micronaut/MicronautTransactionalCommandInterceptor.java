@@ -3,6 +3,8 @@ package com.filipmikolajzeglen.cqrs.micronaut;
 import com.filipmikolajzeglen.cqrs.core.Command;
 import com.filipmikolajzeglen.cqrs.core.CommandInvocation;
 import com.filipmikolajzeglen.cqrs.core.TransactionalCommandInterceptor;
+import io.micronaut.context.annotation.Requires;
+import io.micronaut.transaction.TransactionOperations;
 import io.micronaut.transaction.annotation.Transactional;
 import jakarta.inject.Singleton;
 
@@ -11,6 +13,7 @@ import jakarta.inject.Singleton;
  * Marks command handling as transactional using Micronaut's @Transactional support.
  */
 @Singleton
+@Requires(beans = TransactionOperations.class)
 public class MicronautTransactionalCommandInterceptor extends TransactionalCommandInterceptor
 {
    @Override
