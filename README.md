@@ -91,6 +91,12 @@ use `@Singleton` for the input `QueryAssembler` or `CommandAssembler` and its re
 The dispatcher discovers the input assembler through the executor or performer interface. Register a single
 binding for the public DTO. An internal `AutonomousQuery` or `AutonomousCommand` needs no additional bean.
 
+## Input and Choice in Micronaut
+
+Install `com.filipmikolajzeglen:fmz-values:1.0.0-SNAPSHOT` before building locally. Micronaut discovers `InputSerde` and `ChoiceSerde` as singletons. Give `JsonMapper` a typed argument when reading a standalone value, for example `Argument.of(Choice.class, Argument.of(Input.class, Boolean.class))`.
+
+JSON `{}` means omission or delegation, `{"value":null}` preserves explicit null, and `{"value":{"value":false}}` represents `Choice.of(Input.of(false))`. Initialize missing DTO properties to the appropriate default. See [Serde tests](src/test/groovy/com/filipmikolajzeglen/cqrs/micronaut/MicronautValuesSpec.groovy).
+
 ## Documentation
 
 - **@EnableCqrs** – annotation enabling CQRS integration in a Micronaut application.
