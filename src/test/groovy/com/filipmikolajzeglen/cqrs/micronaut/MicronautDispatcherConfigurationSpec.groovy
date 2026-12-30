@@ -2,6 +2,7 @@ package com.filipmikolajzeglen.cqrs.micronaut
 
 import com.filipmikolajzeglen.cqrs.core.Dispatcher
 import com.filipmikolajzeglen.cqrs.core.ResultStrategy
+import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseProjectionQueryHandler
 import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseCommandHandler
 import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseSuperCommandHandler
 import io.micronaut.context.ApplicationContext
@@ -31,6 +32,7 @@ class MicronautDispatcherConfigurationSpec extends Specification {
 
       expect:
       ctx.getBean(DatabaseCommandHandler)
+      ctx.getBean(DatabaseProjectionQueryHandler)
       ctx.getBean(DatabaseSuperCommandHandler)
       ctx.getBean(Dispatcher)
 

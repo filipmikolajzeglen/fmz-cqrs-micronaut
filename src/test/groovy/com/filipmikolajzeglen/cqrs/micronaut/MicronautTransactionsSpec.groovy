@@ -25,11 +25,11 @@ class MicronautTransactionsSpec extends Specification {
 
       expect:
       !tx.findTransactionStatus().present
-      dispatcher.perform(new ReadMode(tx: tx), ResultStrategy.single())
-      dispatcher.execute(new Store(tx: tx)) == 1
+      dispatcher.perform(new ReadModeQuery(tx: tx), ResultStrategy.single())
+      dispatcher.execute(new StoreCommand(tx: tx)) == 1
 
       when:
-      dispatcher.execute(new Store(tx: tx, fail: true))
+      dispatcher.execute(new StoreCommand(tx: tx, fail: true))
 
       then:
       def error = thrown(IllegalStateException)
@@ -45,7 +45,7 @@ class MicronautTransactionsSpec extends Specification {
       } == 1
    }
 
-   static class Store extends AutonomousCommand<Integer> {
+   static class StoreCommand extends AutonomousCommand<Integer> {
       TransactionOperations tx
       boolean fail
 
@@ -53,13 +53,13 @@ class MicronautTransactionsSpec extends Specification {
          def status = tx.findTransactionStatus().orElseThrow()
          assert !status.transactionDefinition.isReadOnly().orElse(false)
          def n = status.connection.createStatement().withCloseable { it.executeUpdate('insert into entry_log values (1)') }
-         assert context.perform(new SameConnection(tx: tx, expected: status.connection), ResultStrategy.single())
+         assert context.perform(new SameConnectionQuery(tx: tx, expected: status.connection), ResultStrategy.single())
          if (fail) throw new IllegalStateException('abort')
          return n
       }
    }
 
-   static class ReadMode extends AutonomousQuery<Boolean> {
+   static class ReadModeQuery extends AutonomousQuery<Boolean> {
       TransactionOperations tx
 
       protected <R> R perform(AutonomousQueryContext context, ResultStrategy<Boolean, R> strategy) {
@@ -68,7 +68,7 @@ class MicronautTransactionsSpec extends Specification {
       }
    }
 
-   static class SameConnection extends AutonomousQuery<Boolean> {
+   static class SameConnectionQuery extends AutonomousQuery<Boolean> {
       TransactionOperations tx
       java.sql.Connection expected
 

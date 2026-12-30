@@ -1,6 +1,7 @@
 package com.filipmikolajzeglen.cqrs.micronaut;
 
 import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseCommandHandler;
+import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseProjectionQueryHandler;
 import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseQueryHandler;
 import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseSuperCommandHandler;
 import io.micronaut.context.annotation.Factory;
@@ -40,6 +41,12 @@ public class MicronautPersistenceModuleConfiguration
     public DatabaseCommandHandler<?> databaseCommandHandler(EntityManager entityManager)
     {
         return new DatabaseCommandHandler<>(entityManager);
+    }
+
+    @Singleton
+    public DatabaseProjectionQueryHandler<?, ?> databaseProjectionQueryHandler(EntityManager entityManager)
+    {
+        return new DatabaseProjectionQueryHandler<>(entityManager);
     }
 
     @Singleton

@@ -79,8 +79,17 @@ A nested query joins the calling command. Add application interceptors as `Comma
 `QueryInterceptor` beans and specify their order in the container.
 
 The jar includes Micronaut bean definitions generated at compile time. `ApplicationContext` discovers the
-dispatcher factory automatically. The three database handlers require an `EntityManager` bean.
+dispatcher factory automatically. The four database handlers require an `EntityManager` bean.
+`DatabaseQueryHandler` supports full entities and `select(...).build()` reads. The optional
+`.into(...)` and `.asTuple()` forms use `DatabaseProjectionQueryHandler`.
 For JDBC transactions configure a datasource, a driver and Micronaut JDBC transaction support.
+
+## DTO assemblers
+
+With [fmz-assemblers](https://github.com/filipmikolajzeglen/fmz-assemblers) on the application classpath,
+use `@Singleton` for the input `QueryAssembler` or `CommandAssembler` and its result assembler.
+The dispatcher discovers the input assembler through the existing handler interface. Register a single
+handler for the public DTO. An internal `AutonomousQuery` or `AutonomousCommand` needs no additional bean.
 
 ## Documentation
 
