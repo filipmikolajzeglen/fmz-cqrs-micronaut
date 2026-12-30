@@ -7,7 +7,7 @@ The `fmz-cqrs-micronaut` library provides seamless integration of the CQRS (Comm
 
 ## Features
 
-- Automatic registration of a Dispatcher supporting CommandHandler and QueryHandler
+- Automatic registration of a Dispatcher supporting CommandExecutor and QueryPerformer
 - Support for logging and transactional interceptors (Micronaut Transactional)
 - Simple integration with Micronaut applications
 
@@ -68,7 +68,7 @@ public class MyApplication {
 }
 ```
 
-2. Create your own CommandHandlers and QueryHandlers by implementing the appropriate interfaces from `fmz-cqrs-core`.
+2. Implement `CommandExecutor.execute` for commands and `QueryPerformer.perform` for queries using the interfaces from `fmz-cqrs-core`.
 
 ## Runtime configuration
 
@@ -79,17 +79,17 @@ A nested query joins the calling command. Add application interceptors as `Comma
 `QueryInterceptor` beans and specify their order in the container.
 
 The jar includes Micronaut bean definitions generated at compile time. `ApplicationContext` discovers the
-dispatcher factory automatically. The four database handlers require an `EntityManager` bean.
-`DatabaseQueryHandler` supports full entities and `select(...).build()` reads. The optional
-`.into(...)` and `.asTuple()` forms use `DatabaseProjectionQueryHandler`.
+dispatcher factory automatically. The four database executors and performers require an `EntityManager` bean.
+`DatabaseQueryPerformer` supports full entities and `select(...).build()` reads. The optional
+`.into(...)` and `.asTuple()` forms use `DatabaseProjectionQueryPerformer`.
 For JDBC transactions configure a datasource, a driver and Micronaut JDBC transaction support.
 
 ## DTO assemblers
 
 With [fmz-assemblers](https://github.com/filipmikolajzeglen/fmz-assemblers) on the application classpath,
 use `@Singleton` for the input `QueryAssembler` or `CommandAssembler` and its result assembler.
-The dispatcher discovers the input assembler through the existing handler interface. Register a single
-handler for the public DTO. An internal `AutonomousQuery` or `AutonomousCommand` needs no additional bean.
+The dispatcher discovers the input assembler through the executor or performer interface. Register a single
+binding for the public DTO. An internal `AutonomousQuery` or `AutonomousCommand` needs no additional bean.
 
 ## Documentation
 

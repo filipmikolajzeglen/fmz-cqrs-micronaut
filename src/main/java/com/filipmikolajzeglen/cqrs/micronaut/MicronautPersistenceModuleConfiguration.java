@@ -1,57 +1,57 @@
 package com.filipmikolajzeglen.cqrs.micronaut;
 
-import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseCommandHandler;
-import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseProjectionQueryHandler;
-import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseQueryHandler;
-import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseSuperCommandHandler;
+import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseCommandExecutor;
+import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseProjectionQueryPerformer;
+import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseQueryPerformer;
+import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseSuperCommandExecutor;
 import io.micronaut.context.annotation.Factory;
 import io.micronaut.context.annotation.Requires;
 import jakarta.inject.Singleton;
 import jakarta.persistence.EntityManager;
 
 /**
- * Micronaut factory for registering CQRS persistence handlers as singleton beans.
+ * Micronaut factory for registering CQRS persistence components as singleton beans.
  * <p>
- * Registers {@link DatabaseCommandHandler} and {@link DatabaseQueryHandler} using the application's {@link EntityManager}.
- * These beans allow the CQRS dispatcher to handle persistence commands and queries.
+ * Registers {@link DatabaseCommandExecutor} and {@link DatabaseQueryPerformer} using the application's {@link EntityManager}.
+ * These beans allow the CQRS dispatcher to dispatch persistence commands and queries.
  */
 @Factory
 @Requires(classes = EntityManager.class, beans = EntityManager.class)
 public class MicronautPersistenceModuleConfiguration
 {
     /**
-     * Registers a {@link DatabaseQueryHandler} singleton for handling database queries.
+     * Registers a {@link DatabaseQueryPerformer} singleton for handling database queries.
      *
      * @param entityManager the JPA entity manager
-     * @return a new {@link DatabaseQueryHandler} instance
+     * @return a new {@link DatabaseQueryPerformer} instance
      */
     @Singleton
-    public DatabaseQueryHandler<?> databaseQueryHandler(EntityManager entityManager)
+    public DatabaseQueryPerformer<?> databaseQueryPerformer(EntityManager entityManager)
     {
-        return new DatabaseQueryHandler<>(entityManager);
+        return new DatabaseQueryPerformer<>(entityManager);
     }
 
     /**
-     * Registers a {@link DatabaseCommandHandler} singleton for handling database commands.
+     * Registers a {@link DatabaseCommandExecutor} singleton for handling database commands.
      *
      * @param entityManager the JPA entity manager
-     * @return a new {@link DatabaseCommandHandler} instance
+     * @return a new {@link DatabaseCommandExecutor} instance
      */
     @Singleton
-    public DatabaseCommandHandler<?> databaseCommandHandler(EntityManager entityManager)
+    public DatabaseCommandExecutor<?> databaseCommandExecutor(EntityManager entityManager)
     {
-        return new DatabaseCommandHandler<>(entityManager);
+        return new DatabaseCommandExecutor<>(entityManager);
     }
 
     @Singleton
-    public DatabaseProjectionQueryHandler<?, ?> databaseProjectionQueryHandler(EntityManager entityManager)
+    public DatabaseProjectionQueryPerformer<?, ?> databaseProjectionQueryPerformer(EntityManager entityManager)
     {
-        return new DatabaseProjectionQueryHandler<>(entityManager);
+        return new DatabaseProjectionQueryPerformer<>(entityManager);
     }
 
     @Singleton
-    public DatabaseSuperCommandHandler databaseSuperCommandHandler(EntityManager entityManager)
+    public DatabaseSuperCommandExecutor databaseSuperCommandExecutor(EntityManager entityManager)
     {
-        return new DatabaseSuperCommandHandler(entityManager);
+        return new DatabaseSuperCommandExecutor(entityManager);
     }
 }
