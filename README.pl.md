@@ -86,6 +86,33 @@ Wstrzyknięty dispatcher, zagnieżdżone zapytania i assemblery DTO korzystają 
 
 [API Core](https://github.com/filipmikolajzeglen/fmz-cqrs-core/blob/master/README.pl.md#kontekst-wykonania) · [MicronautTransactionsSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/micronaut/MicronautTransactionsSpec.groovy)
 
+## MDC i polityki aplikacyjne
+
+Dodaj te metody w klasie `@Factory`. Oba beany są opcjonalne. `ExportQuery` i `ExportPermissions` to klasy aplikacji. Serwis uprawnień sprawdza aktualnie uwierzytelnionego użytkownika i może użyć identyfikatora korelacji do audytu.
+
+```java
+@Singleton
+MdcContext mdcContext()
+{
+   return MdcContext.of(CORRELATION_ID);
+}
+
+@Singleton
+ExecutionPolicy exportPolicy(ExportPermissions permissions)
+{
+   return ExecutionPolicy.forOperation(ExportQuery.class, (context, query) -> {
+      var requestId = context.require(CORRELATION_ID);
+      permissions.checkCurrentUser(query, requestId);
+   });
+}
+```
+
+- Jeden bean `MdcContext` wybiera pola logów. Do wzorca Logbacka dodaj `correlation=%X{correlationId}`. Brak wartości ukrywa pole na czas wywołania. FMZ przywraca poprzednie wartości po powrocie lub wyjątku. W akcji po zatwierdzeniu pojawią się tylko klucze oznaczone także `forAfterCommit`. Outbox i Inbox mają osobne ustawienia.
+- Dispatcher uruchamia wszystkie beany `ExecutionPolicy` po wyborze kontekstu operacji, przed interceptorami. Pierwszy wyjątek przerywa wykonanie. Zagnieżdżone komendy, zapytania oraz DTO obsługiwane przez dispatcher przechodzą osobne sprawdzenie. Przy odbiorze przez Inbox reguły widzą kontekst wiadomości. Pozwól odmowie przerwać zewnętrzną transakcję, jeśli ma ona zostać wycofana.
+- Sprawdzaj uprawnienia w zaufanym serwisie aplikacji. MDC, kontekst wywołującego i nagłówki Kafki nie potwierdzają uprawnień. Pomiń tokeny i dane logowania w MDC.
+
+[Zasady w Core](https://github.com/filipmikolajzeglen/fmz-cqrs-core/blob/master/README.pl.md#mdc-i-polityki-aplikacyjne) · [MicronautExecutionPolicySpec](src/test/groovy/com/filipmikolajzeglen/cqrs/micronaut/MicronautExecutionPolicySpec.groovy)
+
 ## Transakcje i JPA
 
 Bean `TransactionOperations` włącza oba interceptory transakcyjne. Komenda rozpoczyna transakcję zapisu lub dołącza do trwającej. Samodzielne zapytanie żąda trybu tylko do odczytu. Zapytanie zagnieżdżone korzysta z transakcji wywołującej komendy. Każde wywołanie przechodzi przez interceptory. Awaria zewnętrznej komendy może więc wycofać zmiany operacji wewnętrznych. Bez menedżera FMZ nie otwiera transakcji. Rejestruj własne beany `CommandInterceptor` lub `QueryInterceptor` z określoną kolejnością.

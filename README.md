@@ -87,6 +87,33 @@ The injected dispatcher, nested queries and DTO assemblers share the same thread
 
 [Core API](https://github.com/filipmikolajzeglen/fmz-cqrs-core#execution-context) · [MicronautTransactionsSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/micronaut/MicronautTransactionsSpec.groovy)
 
+## MDC and application policies
+
+Add these methods to a `@Factory` class. Both beans are optional. `ExportQuery` and `ExportPermissions` belong to your application. The permissions service checks the currently authenticated user and can use the correlation ID for audit.
+
+```java
+@Singleton
+MdcContext mdcContext()
+{
+   return MdcContext.of(CORRELATION_ID);
+}
+
+@Singleton
+ExecutionPolicy exportPolicy(ExportPermissions permissions)
+{
+   return ExecutionPolicy.forOperation(ExportQuery.class, (context, query) -> {
+      var requestId = context.require(CORRELATION_ID);
+      permissions.checkCurrentUser(query, requestId);
+   });
+}
+```
+
+- Supply one `MdcContext` to select log fields. Add `correlation=%X{correlationId}` to your Logback pattern. An absent value masks the field during the call. FMZ restores previous values on return or failure. Only keys also marked `forAfterCommit` can appear in the callback. Outbox and Inbox use separate selections.
+- The dispatcher applies all `ExecutionPolicy` beans after choosing the operation context and before interceptors. The first exception stops execution. Nested commands, queries and DTO mappings dispatched as operations get their own checks. With Inbox, policies see the receiving context. Let a denial propagate to roll back the enclosing transaction.
+- Read permissions from a trusted local service. Never grant access based on MDC, the caller's snapshot or Kafka headers. Do not copy tokens or credentials to MDC.
+
+[Core contract](https://github.com/filipmikolajzeglen/fmz-cqrs-core#mdc-and-application-policies) · [MicronautExecutionPolicySpec](src/test/groovy/com/filipmikolajzeglen/cqrs/micronaut/MicronautExecutionPolicySpec.groovy)
+
 ## Transactions and JPA
 
 A `TransactionOperations` bean activates both transaction interceptors. A top-level command opens or joins a write transaction. A standalone query requests read-only mode. A nested query uses the transaction of the calling command. Each dispatcher call has its own interceptor chain, so a failed outer command can roll back work done by inner operations. Without a manager FMZ does not start a transaction. Register application interceptors as ordered `CommandInterceptor` or `QueryInterceptor` beans.
