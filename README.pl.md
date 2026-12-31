@@ -131,6 +131,8 @@ Akcje wykonują się synchronicznie w kolejności rejestracji. Jeśli akcja zgł
 
 ## Transactional Outbox
 
+Dla istniejącej tabeli uruchom [outbox-add-metadata.sql](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence/blob/master/src/main/resources/fmz/outbox-add-metadata.sql) przed wdrożeniem nowego producenta lub procesu wysyłającego. Starsze wiadomości mają puste metadane.
+
 1. Wykonaj [fmz/outbox.sql](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence/blob/master/src/main/resources/fmz/outbox.sql) w tym samym schemacie co tabele biznesowe. Użyj jednej jednostki trwałości JPA z lokalnymi transakcjami (`RESOURCE_LOCAL`).
 2. W komendzie wywołaj `context.execute(EnqueueMessageCommand.of("example-entity.created.v1", saved.getId().toString()))`. Zaimportuj `EnqueueMessageCommand` z `com.filipmikolajzeglen.cqrs.persistence.outbox`. Moduł JPA rejestruje executor tej komendy. Zapis wiadomości wykonaj w transakcji biznesowej, przed `afterCommit`.
 3. Na instancji wysyłającej zarejestruj jeden bean nadawcy i ustaw `fmz.cqrs.outbox.enabled=true`. W przykładzie `NotificationClient` oznacza klienta Twojej usługi. Zakończ metodę po potwierdzeniu odbioru, przy błędzie zgłoś wyjątek, a UUID wykorzystaj do rozpoznawania duplikatów.
@@ -149,6 +151,24 @@ record NotificationSender(NotificationClient client) implements OutboxSender {
 ```
 
 Micronaut uruchamia wysyłkę przy starcie aplikacji i zatrzymuje ją przy zamykaniu. Przy wyłączonym odpytywaniu (domyślnie) producent nadal może zapisywać wiadomości. Odstęp między próbami po błędzie rośnie wykładniczo od sekundy do pięciu minut. Domyślnie liczba prób jest nieograniczona. Ustaw limit czasu wysyłki krótszy od okresu rezerwacji. Po awarii wiadomość może trafić do odbiorcy ponownie. Zobacz [ustawienia i wznawianie wysyłki](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence/blob/master/README.pl.md#transactional-outbox) oraz [MicronautOutboxSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/micronaut/MicronautOutboxSpec.groovy).
+
+### Eksport wybranych metadanych wykonania
+
+W klasie `@Factory` użyj klucza `CORRELATION_ID` z przykładu kontekstu wykonania. Bean wybiera klucze dla wszystkich tematów tego producenta. Bez tego beana eksport jest wyłączony.
+
+```java
+import com.filipmikolajzeglen.cqrs.persistence.outbox.OutboxContext;
+```
+
+```java
+@Singleton
+OutboxContext outboxContext()
+{
+   return OutboxContext.of(CORRELATION_ID);
+}
+```
+
+Zwykłe wiadomości i typowane zdarzenia zapisują wybrane wartości w transakcji biznesowej. `ContextKey.forAfterCommit` działa niezależnie od tego wyboru. Nadawca odczytuje tekst przez `message.metadata().get(CORRELATION_ID.name())`. Wartości może brakować. Ponowienia korzystają z zapisanych danych również po restarcie. Zobacz [obsługiwane typy, limity i zakres transportu](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence/blob/master/README.pl.md#trwałe-metadane-wykonania).
 
 ## Transactional Inbox
 

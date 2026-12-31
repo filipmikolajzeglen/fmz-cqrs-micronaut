@@ -1,6 +1,7 @@
 package com.filipmikolajzeglen.cqrs.micronaut;
 
 import java.util.ArrayList;
+import java.util.Optional;
 
 import com.filipmikolajzeglen.cqrs.core.event.EventSubscription;
 import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseCommandExecutor;
@@ -12,6 +13,7 @@ import com.filipmikolajzeglen.cqrs.persistence.event.EventPublishCommandExecutor
 import com.filipmikolajzeglen.cqrs.persistence.event.EventReceiveCommandExecutor;
 import com.filipmikolajzeglen.cqrs.persistence.inbox.ProcessInboxMessageCommandExecutor;
 import com.filipmikolajzeglen.cqrs.persistence.outbox.EnqueueMessageCommandExecutor;
+import com.filipmikolajzeglen.cqrs.persistence.outbox.OutboxContext;
 import com.filipmikolajzeglen.cqrs.persistence.outbox.OutboxSender;
 import com.filipmikolajzeglen.cqrs.persistence.outbox.OutboxSettings;
 import com.filipmikolajzeglen.cqrs.persistence.outbox.OutboxWorker;
@@ -94,9 +96,10 @@ public class MicronautPersistenceModuleConfiguration
     }
 
     @Singleton
-    public EnqueueMessageCommandExecutor enqueueMessageCommandExecutor(EntityManager entityManager)
+    public EnqueueMessageCommandExecutor enqueueMessageCommandExecutor(EntityManager entityManager,
+          Optional<OutboxContext> outboxContext)
     {
-        return new EnqueueMessageCommandExecutor(entityManager);
+        return new EnqueueMessageCommandExecutor(entityManager, outboxContext.orElseGet(OutboxContext::of));
     }
 
     @Bean(preDestroy = "close")

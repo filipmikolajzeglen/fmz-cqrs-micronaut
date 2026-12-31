@@ -132,6 +132,8 @@ Actions run synchronously in registration order. If an action throws an exceptio
 
 ## Transactional outbox
 
+For an existing table, run [outbox-add-metadata.sql](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence/blob/master/src/main/resources/fmz/outbox-add-metadata.sql) before deploying the new producer or worker. Older messages have empty metadata.
+
 1. Install [fmz/outbox.sql](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence/blob/master/src/main/resources/fmz/outbox.sql) in the same schema as the business data. Use the same resource-local JPA persistence unit for all operations.
 2. Inside the command call `context.execute(EnqueueMessageCommand.of("example-entity.created.v1", saved.getId().toString()))`. Import `EnqueueMessageCommand` from `com.filipmikolajzeglen.cqrs.persistence.outbox`. The JPA module registers its executor. Keep the enqueue inside the transaction, before `afterCommit`.
 3. On a delivery instance register one sender and set `fmz.cqrs.outbox.enabled=true`. `NotificationClient` below stands for your own client. Return after acknowledgement, throw on failure and use the UUID for deduplication.
@@ -150,6 +152,24 @@ record NotificationSender(NotificationClient client) implements OutboxSender {
 ```
 
 Micronaut starts the worker with the application and closes it on shutdown. With polling off (the default), a producer can still enqueue. The worker retries failed delivery with exponential backoff from 1 second to 5 minutes, with no attempt limit by default. Keep the sender timeout shorter than the lease. A crash can cause redelivery. See the [settings and recovery guide](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence#transactional-outbox) and [MicronautOutboxSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/micronaut/MicronautOutboxSpec.groovy).
+
+### Export selected execution metadata
+
+In a `@Factory` class, use the `CORRELATION_ID` key from the execution context example. This bean selects keys for every outgoing topic. With no bean, the producer exports nothing.
+
+```java
+import com.filipmikolajzeglen.cqrs.persistence.outbox.OutboxContext;
+```
+
+```java
+@Singleton
+OutboxContext outboxContext()
+{
+   return OutboxContext.of(CORRELATION_ID);
+}
+```
+
+Both raw messages and typed events capture the selected values in the business transaction. `ContextKey.forAfterCommit` is independent of this selection. The sender reads `message.metadata().get(CORRELATION_ID.name())` as text. It can be absent. Retries reuse the stored snapshot after restart. See [supported types, limits and transport scope](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence#durable-execution-metadata).
 
 ## Transactional Inbox
 

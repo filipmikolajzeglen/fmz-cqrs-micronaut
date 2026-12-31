@@ -1,5 +1,9 @@
 package com.filipmikolajzeglen.cqrs.micronaut
 
+import com.filipmikolajzeglen.cqrs.core.ContextKey
+import com.filipmikolajzeglen.cqrs.core.Dispatcher
+import com.filipmikolajzeglen.cqrs.core.ExecutionContext
+import com.filipmikolajzeglen.cqrs.core.event.EventPublishCommand
 import com.filipmikolajzeglen.cqrs.persistence.outbox.*
 import io.micronaut.context.ApplicationContext
 import jakarta.persistence.EntityManager
@@ -74,5 +78,40 @@ class MicronautOutboxSpec extends Specification {
 
       cleanup:
       ctx?.close()
+   }
+
+   def 'the Micronaut producer uses the same export policy for typed events and raw messages, configured=#configured'() {
+      given:
+      def key = ContextKey.of('requestId', UUID)
+      def id = UUID.randomUUID()
+      def scope = ExecutionContext.empty().with(key, id).with(ContextKey.forAfterCommit('private', String), 'local')
+      def stored = []
+      def insert = Stub(Query)
+      insert.setParameter(_ as Integer, _) >> { int index, Object value ->
+         if (index == 4) stored << value
+         insert
+      }
+      insert.executeUpdate() >> 1
+      def em = Stub(EntityManager) {
+         isJoinedToTransaction() >> true
+         createNativeQuery(_ as String) >> insert
+      }
+      def builder = ApplicationContext.builder().singletons(em)
+      if (configured) builder.singletons(OutboxContext.of(key))
+      def ctx = builder.start()
+      def dispatcher = ctx.getBean(Dispatcher).withContext(scope)
+
+      when:
+      dispatcher.execute(EnqueueMessageCommand.of('topic.v1', 'payload'))
+      dispatcher.execute(EventPublishCommand.of(new CreatedEvent('ABC')))
+
+      then:
+      stored == [configured ? '{"requestId":"' + id + '"}' : null] * 2
+
+      cleanup:
+      ctx?.close()
+
+      where:
+      configured << [true, false]
    }
 }
