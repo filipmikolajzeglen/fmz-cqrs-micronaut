@@ -1,17 +1,26 @@
 package com.filipmikolajzeglen.cqrs.micronaut;
 
+import java.util.ArrayList;
+
+import com.filipmikolajzeglen.cqrs.core.event.EventSubscription;
 import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseCommandExecutor;
 import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseProjectionQueryPerformer;
 import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseQueryPerformer;
 import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseSuperCommandExecutor;
+import com.filipmikolajzeglen.cqrs.persistence.event.EventCodec;
+import com.filipmikolajzeglen.cqrs.persistence.event.EventPublishCommandExecutor;
+import com.filipmikolajzeglen.cqrs.persistence.event.EventReceiveCommandExecutor;
+import com.filipmikolajzeglen.cqrs.persistence.inbox.ProcessInboxMessageCommandExecutor;
 import com.filipmikolajzeglen.cqrs.persistence.outbox.EnqueueMessageCommandExecutor;
 import com.filipmikolajzeglen.cqrs.persistence.outbox.OutboxSender;
 import com.filipmikolajzeglen.cqrs.persistence.outbox.OutboxSettings;
 import com.filipmikolajzeglen.cqrs.persistence.outbox.OutboxWorker;
+import io.micronaut.context.BeanContext;
 import io.micronaut.context.annotation.Bean;
 import io.micronaut.context.annotation.Factory;
 import io.micronaut.context.annotation.Requires;
 import io.micronaut.context.env.Environment;
+import io.micronaut.json.JsonMapper;
 import jakarta.inject.Singleton;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
@@ -54,6 +63,34 @@ public class MicronautPersistenceModuleConfiguration
     public DatabaseProjectionQueryPerformer<?, ?> databaseProjectionQueryPerformer(EntityManager entityManager)
     {
         return new DatabaseProjectionQueryPerformer<>(entityManager);
+    }
+
+    @Singleton
+    public ProcessInboxMessageCommandExecutor processInboxMessageCommandExecutor(EntityManager entityManager)
+    {
+        return new ProcessInboxMessageCommandExecutor(entityManager);
+    }
+
+    @Singleton
+    @Requires(missingBeans = EventCodec.class)
+    EventCodec eventCodec(JsonMapper mapper)
+    {
+        return new MicronautEventCodec(mapper);
+    }
+
+    @Singleton
+    EventPublishCommandExecutor eventPublishCommandExecutor(EventCodec codec)
+    {
+        return new EventPublishCommandExecutor(codec);
+    }
+
+    @Singleton
+    EventReceiveCommandExecutor eventReceiveCommandExecutor(EventCodec codec, BeanContext beans)
+    {
+        // Programmatic singletons lack the generic metadata Micronaut uses for list injection.
+        var subscriptions = new ArrayList<EventSubscription<?>>();
+        beans.getBeansOfType(EventSubscription.class).forEach(subscriptions::add);
+        return new EventReceiveCommandExecutor(codec, subscriptions);
     }
 
     @Singleton

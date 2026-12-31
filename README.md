@@ -127,6 +127,42 @@ record NotificationSender(NotificationClient client) implements OutboxSender {
 
 Micronaut starts the worker with the application and closes it on shutdown. With polling off (the default), a producer can still enqueue. The worker retries failed delivery with exponential backoff from 1 second to 5 minutes, with no attempt limit by default. Keep the sender timeout shorter than the lease. A crash can cause redelivery. See the [settings and recovery guide](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence#transactional-outbox) and [MicronautOutboxSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/micronaut/MicronautOutboxSpec.groovy).
 
+## Transactional Inbox
+
+Install [fmz/inbox.sql](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence/blob/master/src/main/resources/fmz/inbox.sql) on the consumer database (PostgreSQL or H2 with `MODE=PostgreSQL`). The JPA integration provides `ProcessInboxMessageCommandExecutor` even when the Outbox worker is off. For an existing local command use `dispatcher.execute(ProcessInboxMessageCommand.of("creation-log", message.id(), command))`.
+
+### Typed events
+
+FMZ uses the application `JsonMapper` by default. Annotate contracts with `@Serdeable` or supply an `EventCodec` bean. Declare the subscription in a `@Factory` class. The snippets show a contract, a subscription mapping it to your `LogCreationCommand`, a call inside the producing command and a separate call from the receiving listener.
+
+```java
+import com.filipmikolajzeglen.cqrs.core.event.*;
+import com.filipmikolajzeglen.cqrs.persistence.event.EventReceiveCommand;
+import io.micronaut.serde.annotation.Serdeable;
+
+@Serdeable
+@EventTopic("example.created.v1")
+public record ExampleEntityCreatedEvent(long id) implements Event {}
+```
+
+```java
+@Singleton
+EventSubscription<ExampleEntityCreatedEvent> creationLog() {
+    return EventSubscription.of("creation-log", ExampleEntityCreatedEvent.class,
+          event -> new LogCreationCommand(event.id()));
+}
+```
+
+```java
+UUID messageId = context.execute(EventPublishCommand.of(new ExampleEntityCreatedEvent(id)));
+```
+
+```java
+var result = dispatcher.execute(EventReceiveCommand.of("creation-log", message));
+```
+
+Use a stable subscriber ID across replicas. The receipt and local writes commit together. Acknowledge `PROCESSED` and `DUPLICATE` after the outermost transaction commits. On failure roll back and request redelivery. For Kafka register `KafkaOutboxSender` as your sender and call `dispatcher.execute(KafkaInbox.receive("creation-log", record))` in the consumer. See [Kafka setup and offset management](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence#kafka).
+
 ## Validation and JSON
 
 A `jakarta.validation.Validator` bean enables a single `ValidationInterceptor` before the FMZ transaction interceptors. A violation raises `ConstraintViolationException`. Supplying your own interceptor of that type replaces the default. Without a validator the dispatcher skips this check. The tests use Hibernate Validator with the FMZ value extractors.
@@ -155,4 +191,4 @@ Initialize missing properties to `Input.omitted()` or `Choice.useDefault()`. JSO
 
 ## Tests
 
-[MicronautTransactionsSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/micronaut/MicronautTransactionsSpec.groovy) · [MicronautValidationSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/micronaut/MicronautValidationSpec.groovy) · [MicronautValuesSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/micronaut/MicronautValuesSpec.groovy)
+[MicronautTransactionsSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/micronaut/MicronautTransactionsSpec.groovy) · [MicronautValidationSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/micronaut/MicronautValidationSpec.groovy) · [MicronautValuesSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/micronaut/MicronautValuesSpec.groovy) · [MicronautOutboxSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/micronaut/MicronautOutboxSpec.groovy) · [MicronautInboxSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/micronaut/MicronautInboxSpec.groovy)
