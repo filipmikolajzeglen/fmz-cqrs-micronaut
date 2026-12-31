@@ -76,4 +76,36 @@ class MicronautTransactionsSpec extends Specification {
          return strategy.expandSingle(tx.findTransactionStatus().orElseThrow().connection.is(expected))
       }
    }
+
+   def 'an outer failure rolls back a successful nested command'() {
+      given:
+      tx.executeWrite { status ->
+         status.connection.createStatement().withCloseable { it.execute('create table entry_log (id int)') }
+      }
+
+      when:
+      dispatcher.execute(new OuterCommand(tx: tx))
+
+      then:
+      def error = thrown(IllegalStateException)
+      error.message == 'outer failure'
+      !tx.findTransactionStatus().present
+      tx.executeRead { status ->
+         status.connection.createStatement().withCloseable { statement ->
+            statement.executeQuery('select count(*) from entry_log').withCloseable { rows ->
+               rows.next()
+               rows.getInt(1)
+            }
+         }
+      } == 0
+   }
+
+   static class OuterCommand extends AutonomousCommand<Void> {
+      TransactionOperations tx
+
+      protected Void execute(AutonomousCommandContext context) {
+         assert context.execute(new StoreCommand(tx: tx)) == 1
+         throw new IllegalStateException('outer failure')
+      }
+   }
 }
