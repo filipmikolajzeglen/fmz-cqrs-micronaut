@@ -12,8 +12,13 @@ import com.filipmikolajzeglen.cqrs.core.LoggingCommandInterceptor;
 import com.filipmikolajzeglen.cqrs.core.LoggingQueryInterceptor;
 import com.filipmikolajzeglen.cqrs.core.QueryPerformer;
 import com.filipmikolajzeglen.cqrs.core.QueryInterceptor;
+import com.filipmikolajzeglen.cqrs.core.ValidationInterceptor;
 import io.micronaut.context.annotation.Factory;
+import io.micronaut.context.annotation.Requires;
+import io.micronaut.core.annotation.Order;
+import io.micronaut.core.order.Ordered;
 import jakarta.inject.Singleton;
+import jakarta.validation.Validator;
 import lombok.extern.slf4j.Slf4j;
 
 /**
@@ -25,6 +30,14 @@ import lombok.extern.slf4j.Slf4j;
 @Factory
 public class MicronautDispatcherConfiguration
 {
+   @Singleton
+   @Requires(beans = Validator.class, missingBeans = ValidationInterceptor.class)
+   @Order(Ordered.HIGHEST_PRECEDENCE)
+   ValidationInterceptor fmzValidationInterceptor(Validator validator)
+   {
+      return new ValidationInterceptor(validator);
+   }
+
    @Singleton
    public Dispatcher dispatcher(
          List<CommandExecutor<?, ?>> commandExecutors,

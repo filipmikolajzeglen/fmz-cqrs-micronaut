@@ -97,6 +97,27 @@ Install `com.filipmikolajzeglen:fmz-values:1.0.0-SNAPSHOT` before building local
 
 JSON `{}` means omission or delegation, `{"value":null}` preserves explicit null, and `{"value":{"value":false}}` represents `Choice.of(Input.of(false))`. Initialize missing DTO properties to the appropriate default. See [Serde tests](src/test/groovy/com/filipmikolajzeglen/cqrs/micronaut/MicronautValuesSpec.groovy).
 
+## Operation validation and domain JSON
+
+A `jakarta.validation.Validator` bean activates one `ValidationInterceptor` for both commands and queries before FMZ transactions. Supply a provider that supports the constraints and value extractors you use. The integration tests use Hibernate Validator. A constraint failure raises `ConstraintViolationException`. Without a validator the dispatcher skips this check. An application-provided `ValidationInterceptor` replaces the default.
+
+Register a concrete Serde singleton for each domain value exposed as a JSON scalar. Reuse the same `ScalarCodec` as for Jackson.
+
+```java
+import com.filipmikolajzeglen.cqrs.micronaut.ScalarValueSerde;
+import com.filipmikolajzeglen.values.ScalarCodec;
+import jakarta.inject.Singleton;
+
+@Singleton
+final class MinutesSerde extends ScalarValueSerde<Minutes> {
+    MinutesSerde() {
+        super(ScalarCodec.of(Minutes.class, Integer.class, Minutes::value, Minutes::new));
+    }
+}
+```
+
+The JSON value is `15`, or `{"value":15}` inside `Input<Minutes>`. Quoted and fractional numbers are invalid. See [validation tests](src/test/groovy/com/filipmikolajzeglen/cqrs/micronaut/MicronautValidationSpec.groovy).
+
 ## Documentation
 
 - **@EnableCqrs** – annotation enabling CQRS integration in a Micronaut application.
