@@ -95,6 +95,17 @@ Handle the failure outside the transaction. FMZ does not start a separate transa
 
 The JDBC test also defers a conditional SQL update to `beforeCommit`. After a second connection changes the revision, the update affects zero rows. The caller receives the test’s `ConcurrentModificationException` and the earlier write rolls back. In a separate H2 check with Hibernate ORM `6.6.15.Final`, a stale `@Version` detected during commit surfaced as `jakarta.persistence.OptimisticLockException`.
 
+### Send a notification after commit
+
+```java
+var id = saved.getId();
+context.afterCommit(() -> notifications.send(id));
+```
+
+From a transactional command, `context.afterCommit(action)`, `dispatcher.afterCommit(action)` and the injected `AfterCommit.register(action)` use `TransactionStatus.registerSynchronization`. An inner command waits for the physical commit, including a transaction opened outside the dispatcher. Rollback and commit failures discard the action. Registration from a query, outside a command or in a read-only transaction fails with `IllegalStateException`.
+
+Actions run synchronously in registration order. If an action throws an exception, the caller committing the transaction receives `AfterCommitException` and later actions are skipped. The database write has succeeded. Avoid retrying the command. Use a separate transaction for additional database writes, and a transactional outbox when delivery must survive a process crash. [MicronautTransactionsSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/micronaut/MicronautTransactionsSpec.groovy) checks visibility from a second connection and both commit and rollback.
+
 ## Validation and JSON
 
 A `jakarta.validation.Validator` bean enables a single `ValidationInterceptor` before the FMZ transaction interceptors. A violation raises `ConstraintViolationException`. Supplying your own interceptor of that type replaces the default. Without a validator the dispatcher skips this check. The tests use Hibernate Validator with the FMZ value extractors.

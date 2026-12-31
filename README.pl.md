@@ -94,6 +94,17 @@ Obsłuż błąd poza transakcją. FMZ nie otwiera osobnej transakcji dla każdej
 
 Test JDBC wykonuje także warunkową aktualizację SQL w `beforeCommit`. Po zmianie wersji przez drugie połączenie aktualizacja nie obejmuje żadnego rekordu. Wywołujący otrzymuje `ConcurrentModificationException` zgłoszony przez kod testu, a wcześniejszy zapis zostaje wycofany. W osobnej próbie na H2 z Hibernate ORM `6.6.15.Final` konflikt `@Version` wykryty przy zatwierdzeniu spowodował `jakarta.persistence.OptimisticLockException`.
 
+### Wysyłka powiadomienia po zatwierdzeniu
+
+```java
+var id = saved.getId();
+context.afterCommit(() -> notifications.send(id));
+```
+
+W komendzie transakcyjnej wywołania `context.afterCommit(action)`, `dispatcher.afterCommit(action)` oraz `register(action)` na wstrzykniętym beanie `AfterCommit` korzystają z `TransactionStatus.registerSynchronization`. Akcja z komendy wewnętrznej czeka na zatwierdzenie transakcji, także otwartej poza dispatcherem. Po wycofaniu lub błędzie zatwierdzenia nie wykona się. Rejestracja z zapytania, poza komendą albo w transakcji tylko do odczytu powoduje `IllegalStateException`.
+
+Akcje wykonują się synchronicznie w kolejności rejestracji. Jeśli akcja zgłosi wyjątek, kod zatwierdzający transakcję otrzyma `AfterCommitException`, a dalsze akcje zostaną pominięte. Zapis w bazie już się powiódł. Unikaj ponawiania całej komendy. Kolejny zapis wymaga osobnej transakcji. Jeśli dostarczenie wiadomości musi przetrwać awarię procesu, zastosuj transactional outbox. Testy [MicronautTransactionsSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/micronaut/MicronautTransactionsSpec.groovy) sprawdzają widoczność zapisu z drugiego połączenia, zatwierdzenie i wycofanie.
+
 ## Walidacja i JSON
 
 Bean `jakarta.validation.Validator` włącza jeden `ValidationInterceptor` przed interceptorami transakcyjnymi FMZ. Naruszenie reguły powoduje `ConstraintViolationException`. Własny interceptor tego typu zastępuje domyślny. Bez walidatora dispatcher pomija ten krok. Testy wykorzystują Hibernate Validator i ekstraktory wartości FMZ.

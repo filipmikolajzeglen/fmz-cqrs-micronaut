@@ -6,6 +6,7 @@ import com.filipmikolajzeglen.cqrs.core.TransactionalCommandInterceptor;
 import io.micronaut.context.annotation.Requires;
 import io.micronaut.transaction.TransactionOperations;
 import io.micronaut.transaction.annotation.Transactional;
+import io.micronaut.transaction.support.TransactionSynchronization;
 import jakarta.inject.Provider;
 import jakarta.inject.Singleton;
 
@@ -29,6 +30,25 @@ public class MicronautTransactionalCommandInterceptor extends TransactionalComma
    public <TYPE> TYPE intercept(Command<TYPE> command, CommandInvocation<TYPE> next)
    {
       return super.intercept(command, next);
+   }
+
+   @Override
+   protected void registerAfterCommit(Runnable action)
+   {
+      var status = transactions.get().findTransactionStatus()
+            .orElseThrow(() -> new IllegalStateException("afterCommit requires an active Micronaut transaction"));
+      if (status.isCompleted() || status.getTransactionDefinition().isReadOnly().orElse(false))
+      {
+         throw new IllegalStateException("afterCommit requires an active Micronaut write transaction");
+      }
+      status.registerSynchronization(new TransactionSynchronization()
+      {
+         @Override
+         public void afterCommit()
+         {
+            action.run();
+         }
+      });
    }
 
    @Override

@@ -154,6 +154,7 @@ class MicronautTransactionsSpec extends Specification {
       error.message.contains('CatchFailureCommand')
       outer.caught?.message == 'abort'
       outer.rollbackOnly
+      !outer.notified
       outer.reachedEnd
       !tx.findTransactionStatus().present
       entryCount() == 0
@@ -170,9 +171,11 @@ class MicronautTransactionsSpec extends Specification {
       Exception caught
       boolean checked
       boolean rollbackOnly
+      boolean notified
       boolean reachedEnd
 
       protected String execute(AutonomousCommandContext context) {
+         context.afterCommit { notified = true }
          insert(10)
          try {
             context.execute(new StoreCommand(tx: tx, fail: true, checked: checked))
@@ -254,6 +257,7 @@ class MicronautTransactionsSpec extends Specification {
       def error = thrown(ConcurrentModificationException)
       error.message == 'stale revision'
       command.reachedEnd
+      !command.notified
       !tx.findTransactionStatus().present
       entryCount() == 0
       tx.executeRead { status -> revision(status.connection) } == 1
@@ -272,6 +276,7 @@ class MicronautTransactionsSpec extends Specification {
       TransactionOperations tx
       String url
       boolean reachedEnd
+      boolean notified
 
       protected Void execute(AutonomousCommandContext context) {
          def status = tx.findTransactionStatus().orElseThrow()
@@ -284,6 +289,7 @@ class MicronautTransactionsSpec extends Specification {
             }
          }
          status.registerSynchronization(new VersionedUpdate(connection: status.connection, expected: expected))
+         context.afterCommit { notified = true }
          reachedEnd = true
          return null
       }
@@ -302,5 +308,138 @@ class MicronautTransactionsSpec extends Specification {
             if (statement.executeUpdate() == 0) throw new ConcurrentModificationException('stale revision')
          }
       }
+   }
+
+   static class WorkCommand extends AutonomousCommand<Void> {
+      Closure work
+
+      protected Void execute(AutonomousCommandContext context) {
+         work(context)
+         return null
+      }
+   }
+
+   private int committedRows() {
+      DriverManager.getConnection(url, 'sa', '').withCloseable { connection ->
+         connection.createStatement().withCloseable { statement ->
+            statement.executeQuery('select count(*) from entry_log').withCloseable { rows ->
+               assert rows.next()
+               rows.getInt(1)
+            }
+         }
+      }
+   }
+
+   def 'nested registrations wait for the physical commit and can observe the row from a new connection'() {
+      given:
+      def events = []
+      def afterCommit = ctx.getBean(AfterCommit)
+      def inner = new WorkCommand(work: { nested ->
+         nested.execute(new StoreCommand(tx: tx))
+         afterCommit.register { events << committedRows() }
+      })
+      def outer = new WorkCommand(work: { command ->
+         command.afterCommit { events << 'first' }
+         command.execute(inner)
+         dispatcher.afterCommit { events << 'last' }
+         assert events.empty
+         assert committedRows() == 0
+      })
+
+      when:
+      dispatcher.execute(outer)
+
+      then:
+      events == ['first', 1, 'last']
+
+      when:
+      dispatcher.afterCommit { events << 'outside' }
+
+      then:
+      thrown(IllegalStateException)
+      events == ['first', 1, 'last']
+   }
+
+   def 'the application transaction owns the callback when rollback is #rollback'() {
+      given:
+      def events = []
+
+      when:
+      tx.executeWrite { status ->
+         dispatcher.execute(new WorkCommand(work: { command ->
+            command.execute(new StoreCommand(tx: tx))
+            command.afterCommit { events << committedRows() }
+         }))
+         assert events.empty
+         if (rollback) status.setRollbackOnly()
+         return null
+      }
+
+      then:
+      events == (rollback ? [] : [1])
+      committedRows() == (rollback ? 0 : 1)
+
+      where:
+      rollback << [true, false]
+   }
+
+   def 'outer failure discards nested registrations and the next command runs only its own action'() {
+      given:
+      def events = []
+      def inner = new WorkCommand(work: { command -> command.afterCommit { events << 'aborted' } })
+
+      when:
+      dispatcher.execute(new WorkCommand(work: { command ->
+         command.execute(inner)
+         throw new IllegalStateException('outer failure')
+      }))
+
+      then:
+      thrown(IllegalStateException)
+      events.empty
+
+      when:
+      dispatcher.execute(new WorkCommand(work: { command -> command.afterCommit { events << 'committed' } }))
+
+      then:
+      events == ['committed']
+   }
+
+   def 'a failed notification reports that the write already committed'() {
+      given:
+      def cause = new IllegalArgumentException('notification failed')
+      def events = []
+
+      when:
+      dispatcher.execute(new WorkCommand(work: { command ->
+         command.execute(new StoreCommand(tx: tx))
+         command.afterCommit {
+            events << 'first'
+            throw cause
+         }
+         command.afterCommit { events << 'second' }
+      }))
+
+      then:
+      def error = thrown(AfterCommitException)
+      error.cause.is(cause)
+      events == ['first']
+      committedRows() == 1
+   }
+
+   def 'registration in a command that joins a read-only transaction is rejected'() {
+      given:
+      def events = []
+
+      when:
+      tx.executeRead { status ->
+         dispatcher.execute(new WorkCommand(work: { command -> command.afterCommit { events << 'unexpected' } }))
+         return null
+      }
+
+      then:
+      def error = thrown(IllegalStateException)
+      error.message.contains('write transaction')
+      events.empty
    }
 }
