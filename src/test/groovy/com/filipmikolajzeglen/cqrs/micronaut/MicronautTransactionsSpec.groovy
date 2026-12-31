@@ -13,16 +13,28 @@ class MicronautTransactionsSpec extends Specification {
    def tx = ctx.getBean(TransactionOperations)
    def dispatcher = ctx.getBean(Dispatcher)
 
+   def setup() {
+      tx.executeWrite { status ->
+         status.connection.createStatement().withCloseable { it.execute('create table entry_log (id int)') }
+      }
+   }
+
+   private int entryCount() {
+      tx.executeRead { status ->
+         status.connection.createStatement().withCloseable { statement ->
+            statement.executeQuery('select count(*) from entry_log').withCloseable { rows ->
+               rows.next()
+               rows.getInt(1)
+            }
+         }
+      }
+   }
+
    def cleanup() {
       ctx.close()
    }
 
    def 'use managed transaction interceptors and roll back failed writes'() {
-      given:
-      tx.executeWrite { status ->
-         status.connection.createStatement().withCloseable { it.execute('create table entry_log (id int)') }
-      }
-
       expect:
       !tx.findTransactionStatus().present
       dispatcher.perform(new ReadModeQuery(tx: tx), ResultStrategy.single())
@@ -35,14 +47,7 @@ class MicronautTransactionsSpec extends Specification {
       def error = thrown(IllegalStateException)
       error.message == 'abort'
       !tx.findTransactionStatus().present
-      tx.executeRead { status ->
-         status.connection.createStatement().withCloseable { statement ->
-            statement.executeQuery('select count(*) from entry_log').withCloseable { rows ->
-               rows.next()
-               rows.getInt(1)
-            }
-         }
-      } == 1
+      entryCount() == 1
    }
 
    static class StoreCommand extends AutonomousCommand<Integer> {
@@ -78,11 +83,6 @@ class MicronautTransactionsSpec extends Specification {
    }
 
    def 'an outer failure rolls back a successful nested command'() {
-      given:
-      tx.executeWrite { status ->
-         status.connection.createStatement().withCloseable { it.execute('create table entry_log (id int)') }
-      }
-
       when:
       dispatcher.execute(new OuterCommand(tx: tx))
 
@@ -90,14 +90,7 @@ class MicronautTransactionsSpec extends Specification {
       def error = thrown(IllegalStateException)
       error.message == 'outer failure'
       !tx.findTransactionStatus().present
-      tx.executeRead { status ->
-         status.connection.createStatement().withCloseable { statement ->
-            statement.executeQuery('select count(*) from entry_log').withCloseable { rows ->
-               rows.next()
-               rows.getInt(1)
-            }
-         }
-      } == 0
+      entryCount() == 0
    }
 
    static class OuterCommand extends AutonomousCommand<Void> {
@@ -106,6 +99,37 @@ class MicronautTransactionsSpec extends Specification {
       protected Void execute(AutonomousCommandContext context) {
          assert context.execute(new StoreCommand(tx: tx)) == 1
          throw new IllegalStateException('outer failure')
+      }
+   }
+
+   def "a query cannot dispatch commands directly or inside a write transaction"() {
+      given:
+      def query = ctx.getBean(AttemptWriteQuery)
+
+      when:
+      dispatcher.perform(query, ResultStrategy.single())
+
+      then:
+      thrown(CommandInQueryException)
+      !tx.findTransactionStatus().present
+
+      when:
+      dispatcher.execute(new InsertThenQueryCommand(tx: tx, query: query))
+
+      then:
+      thrown(CommandInQueryException)
+      !tx.findTransactionStatus().present
+      entryCount() == 0
+      dispatcher.execute(new SampleCommand('allowed')) == 'Handled command: allowed'
+   }
+
+   static class InsertThenQueryCommand extends AutonomousCommand<String> {
+      TransactionOperations tx
+      AttemptWriteQuery query
+
+      protected String execute(AutonomousCommandContext context) {
+         context.execute(new StoreCommand(tx: tx))
+         return context.perform(query, ResultStrategy.single())
       }
    }
 }

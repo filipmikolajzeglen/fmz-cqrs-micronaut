@@ -71,9 +71,25 @@ JAR zawiera definicje beanów generowane podczas kompilacji. `ApplicationContext
 
 Adapter rejestruje executory dla `DatabaseCommand` i `DatabaseSuperCommand`. `DatabaseQueryPerformer` pobiera pełne encje lub kolumny wybrane przez `select(...).build()`. `DatabaseProjectionQueryPerformer` obsługuje `into(...)` i `asTuple()`. Oba performery obsługują poprzednią i następną stronę kursorową.
 
+### Wymaganie transakcji dla komend JPA
+
+Jeśli aplikacja zapisuje dane przez JPA, dodaj tę właściwość do `application.properties`.
+
+```properties
+fmz.cqrs.jpa.require-transactions=true
+```
+
+Przy starcie FMZ wywołuje zarządzany przez kontener interceptor transakcyjny komend i sprawdza `EntityManager.isJoinedToTransaction()` bez zapisu danych. Start kończy się błędem, jeśli brakuje interceptora, framework nie może wybrać beana `TransactionOperations` lub `EntityManager` nie dołącza do transakcji. Przy wielu menedżerach wybierz jako domyślny ten, który obsługuje jednostkę trwałości używaną przez FMZ. Kontrola jest domyślnie wyłączona i działa tylko przy aktywnym module JPA w FMZ. Zobacz [MicronautJpaTransactionCheckSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/micronaut/MicronautJpaTransactionCheckSpec.groovy).
+
+Zapytanie nie może uruchomić komendy nawet przez wstrzyknięty `Dispatcher` ani wewnątrz transakcji zapisu. FMZ zgłasza `CommandInQueryException` przed uruchomieniem interceptorów komendy. Ta zasada zawsze obowiązuje dla synchronicznych wywołań FMZ na tym samym wątku, niezależnie od ustawienia JPA.
+
 ## Walidacja i JSON
 
 Bean `jakarta.validation.Validator` włącza jeden `ValidationInterceptor` przed interceptorami transakcyjnymi FMZ. Naruszenie reguły powoduje `ConstraintViolationException`. Własny interceptor tego typu zastępuje domyślny. Bez walidatora dispatcher pomija ten krok. Testy wykorzystują Hibernate Validator i ekstraktory wartości FMZ.
+
+Jeżeli Micronaut Validation zgłasza `Bean introspection not found` dla `DatabaseCommand.Create`, użyj Hibernate Validator w łańcuchu FMZ. Zarejestruj `new ValidationInterceptor(factory.getValidator())` jako singleton. Zmienna `factory` oznacza tu `ValidatorFactory` z Jakarta Validation korzystającą z Hibernate Validator. Zamknij fabrykę dopiero przy zamykaniu kontekstu. Nadaj interceptorowi `@Order(Ordered.HIGHEST_PRECEDENCE)`, aby walidacja odbywała się przed otwarciem transakcji.
+
+W lokalnej próbie JPA z H2 moduły `micronaut-hibernate-jpa:6.2.0` i `micronaut-data-tx-hibernate:4.13.1` działały z Hibernate ORM `6.6.15.Final`. Wymuszenie Hibernate ORM 7.0.4 w tym zestawie spowodowało błąd braku klasy `Session$LockRequest` przy starcie.
 
 Micronaut wykrywa singletony `InputSerde` i `ChoiceSerde`. Dla samodzielnych wartości przekaż do `JsonMapper` informację o typie, np. `Argument.of(Choice.class, Argument.of(Input.class, Boolean.class))`. Dla każdego VO reprezentowanego pojedynczą wartością JSON zarejestruj konkretny singleton Serde. Ten sam `ScalarCodec` możesz wykorzystać z Jacksonem.
 

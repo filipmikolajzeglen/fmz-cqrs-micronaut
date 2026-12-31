@@ -72,10 +72,26 @@ The JAR contains compile-time bean definitions. `ApplicationContext` discovers t
 
 The adapter registers executors for `DatabaseCommand` and `DatabaseSuperCommand`. `DatabaseQueryPerformer` reads full entities or selected columns via `select(...).build()`. `DatabaseProjectionQueryPerformer` handles `into(...)` and `asTuple()`. Both support previous and next cursor pages.
 
+### Require transactions for JPA commands
+
+For applications writing through JPA, set this property in `application.properties`.
+
+```properties
+fmz.cqrs.jpa.require-transactions=true
+```
+
+On startup, FMZ calls the managed command transaction interceptor and checks `EntityManager.isJoinedToTransaction()` without writing data. If the interceptor is missing, the framework cannot choose a `TransactionOperations` bean or the entity manager does not join that transaction, startup fails. When using multiple managers, configure the default for the persistence unit used by FMZ. The check is off by default and only runs when the FMZ JPA module is active. See [MicronautJpaTransactionCheckSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/micronaut/MicronautJpaTransactionCheckSpec.groovy).
+
+A query cannot dispatch commands, even through an injected `Dispatcher` or inside a write transaction. FMZ raises `CommandInQueryException` before any command interceptor runs. This rule always applies to synchronous FMZ calls on the same thread, regardless of the JPA setting.
+
 ## Validation and JSON
 
 A `jakarta.validation.Validator` bean enables a single `ValidationInterceptor` before the FMZ transaction interceptors. A violation raises `ConstraintViolationException`. Supplying your own interceptor of that type replaces the default. Without a validator the dispatcher skips this check. The tests use Hibernate Validator with the FMZ value extractors.
 
+
+If Micronaut Validation reports `Bean introspection not found` for `DatabaseCommand.Create`, use Hibernate Validator for the FMZ chain. Register `new ValidationInterceptor(factory.getValidator())` as a singleton, where `factory` is a Jakarta `ValidatorFactory` backed by Hibernate Validator. Keep the factory alive for the lifetime of the context and close it on shutdown. Give the interceptor `@Order(Ordered.HIGHEST_PRECEDENCE)` to validate before opening the transaction.
+
+In a local JPA check with H2, `micronaut-hibernate-jpa:6.2.0` and `micronaut-data-tx-hibernate:4.13.1` worked with Hibernate ORM `6.6.15.Final`. Forcing Hibernate ORM 7.0.4 into this combination caused a missing `Session$LockRequest` class at startup.
 
 Micronaut discovers `InputSerde` and `ChoiceSerde` as singletons. Give `JsonMapper` a typed argument for standalone values, e.g. `Argument.of(Choice.class, Argument.of(Input.class, Boolean.class))`. Register a concrete Serde singleton for each domain value exposed as a single JSON value. You can share the `ScalarCodec` with Jackson.
 
