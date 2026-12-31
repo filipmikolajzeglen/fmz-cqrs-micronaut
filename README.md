@@ -84,6 +84,17 @@ On startup, FMZ calls the managed command transaction interceptor and checks `En
 
 A query cannot dispatch commands, even through an injected `Dispatcher` or inside a write transaction. FMZ raises `CommandInQueryException` before any command interceptor runs. This rule always applies to synchronous FMZ calls on the same thread, regardless of the JPA setting.
 
+### What if the outer command catches an exception?
+
+The FMZ command interceptor uses Micronaut’s default rollback rules, including checked exceptions. It checks the current transaction status through `TransactionOperations`. Nested commands share the write transaction. If an inner command fails and the outer command catches the error, check the outcome at the boundary of `dispatcher.execute(outerCommand)`.
+
+- If the outer command returns normally and the shared transaction is `rollback-only`, FMZ throws `com.filipmikolajzeglen.cqrs.core.CommandRollbackException` before commit. Its `getCause()` retains the first nested failure. Writes made before and after the catch roll back together.
+- If the outer command throws, its exception propagates. A validation failure before the nested transaction interceptor does not by itself mark the transaction for rollback. Errors first detected during commit keep their original framework type.
+
+Handle the failure outside the transaction. FMZ does not start a separate transaction for each nested command. This behaviour is independent of the JPA startup check. [MicronautTransactionsSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/micronaut/MicronautTransactionsSpec.groovy) verifies rollback, the original cause, three levels of nesting and the next independent write on H2.
+
+The JDBC test also defers a conditional SQL update to `beforeCommit`. After a second connection changes the revision, the update affects zero rows. The caller receives the test’s `ConcurrentModificationException` and the earlier write rolls back. In a separate H2 check with Hibernate ORM `6.6.15.Final`, a stale `@Version` detected during commit surfaced as `jakarta.persistence.OptimisticLockException`.
+
 ## Validation and JSON
 
 A `jakarta.validation.Validator` bean enables a single `ValidationInterceptor` before the FMZ transaction interceptors. A violation raises `ConstraintViolationException`. Supplying your own interceptor of that type replaces the default. Without a validator the dispatcher skips this check. The tests use Hibernate Validator with the FMZ value extractors.

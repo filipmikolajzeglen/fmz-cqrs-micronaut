@@ -3,11 +3,17 @@ package com.filipmikolajzeglen.cqrs.micronaut
 import com.filipmikolajzeglen.cqrs.core.*
 import io.micronaut.context.ApplicationContext
 import io.micronaut.transaction.TransactionOperations
+import io.micronaut.transaction.support.TransactionSynchronization
 import spock.lang.Specification
 
+import java.sql.Connection
+import java.sql.DriverManager
+
 class MicronautTransactionsSpec extends Specification {
+   def url = 'jdbc:h2:mem:' + UUID.randomUUID()
    def ctx = ApplicationContext.run([
-         'datasources.default.url': 'jdbc:h2:mem:' + UUID.randomUUID(),
+         'datasources.default.url': url,
+         'datasources.default.username': 'sa',
          'datasources.default.driver-class-name': 'org.h2.Driver'
    ])
    def tx = ctx.getBean(TransactionOperations)
@@ -53,12 +59,14 @@ class MicronautTransactionsSpec extends Specification {
    static class StoreCommand extends AutonomousCommand<Integer> {
       TransactionOperations tx
       boolean fail
+      boolean checked
 
       protected Integer execute(AutonomousCommandContext context) {
          def status = tx.findTransactionStatus().orElseThrow()
          assert !status.transactionDefinition.isReadOnly().orElse(false)
          def n = status.connection.createStatement().withCloseable { it.executeUpdate('insert into entry_log values (1)') }
          assert context.perform(new SameConnectionQuery(tx: tx, expected: status.connection), ResultStrategy.single())
+         if (checked) throw new IOException('checked failure')
          if (fail) throw new IllegalStateException('abort')
          return n
       }
@@ -130,6 +138,169 @@ class MicronautTransactionsSpec extends Specification {
       protected String execute(AutonomousCommandContext context) {
          context.execute(new StoreCommand(tx: tx))
          return context.perform(query, ResultStrategy.single())
+      }
+   }
+
+   def 'catching the failure of a nested command cannot commit any of the writes'() {
+      given:
+      def outer = new CatchFailureCommand(tx: tx)
+
+      when:
+      dispatcher.execute(outer)
+
+      then:
+      def error = thrown(CommandRollbackException)
+      error.cause.is(outer.caught)
+      error.message.contains('CatchFailureCommand')
+      outer.caught?.message == 'abort'
+      outer.rollbackOnly
+      outer.reachedEnd
+      !tx.findTransactionStatus().present
+      entryCount() == 0
+
+      when:
+      dispatcher.execute(new StoreCommand(tx: tx))
+
+      then:
+      entryCount() == 1
+   }
+
+   static class CatchFailureCommand extends AutonomousCommand<String> {
+      TransactionOperations tx
+      Exception caught
+      boolean checked
+      boolean rollbackOnly
+      boolean reachedEnd
+
+      protected String execute(AutonomousCommandContext context) {
+         insert(10)
+         try {
+            context.execute(new StoreCommand(tx: tx, fail: true, checked: checked))
+         } catch (Exception failure) {
+            caught = failure
+            rollbackOnly = tx.findTransactionStatus().orElseThrow().isRollbackOnly()
+         }
+         insert(20)
+         reachedEnd = true
+         return 'ignored'
+      }
+
+      private void insert(int id) {
+         tx.findTransactionStatus().orElseThrow().connection.prepareStatement('insert into entry_log values (?)').withCloseable {
+            it.setInt(1, id)
+            it.executeUpdate()
+         }
+      }
+   }
+
+   def 'a checked failure escaping a nested command also marks the shared transaction'() {
+      given:
+      def outer = new CatchFailureCommand(tx: tx, checked: true)
+
+      when:
+      dispatcher.execute(outer)
+
+      then:
+      def error = thrown(CommandRollbackException)
+      error.cause instanceof IOException
+      error.cause.message == 'checked failure'
+      outer.rollbackOnly && outer.reachedEnd
+      entryCount() == 0
+   }
+
+   def 'catching a nested rollback at a third level preserves the same original failure'() {
+      given:
+      def middle = new CatchFailureCommand(tx: tx)
+      def outer = new CatchRollbackCommand(inner: middle)
+
+      when:
+      dispatcher.execute(outer)
+
+      then:
+      def error = thrown(CommandRollbackException)
+      error.is(outer.caught)
+      error.cause.is(middle.caught)
+      entryCount() == 0
+   }
+
+   static class CatchRollbackCommand extends AutonomousCommand<String> {
+      CatchFailureCommand inner
+      CommandRollbackException caught
+
+      protected String execute(AutonomousCommandContext context) {
+         try {
+            return context.execute(inner)
+         } catch (CommandRollbackException failure) {
+            caught = failure
+            return 'ignored'
+         }
+      }
+   }
+
+   def 'a version conflict during commit preserves the failure and rolls back earlier writes'() {
+      given:
+      tx.executeWrite { status ->
+         status.connection.createStatement().withCloseable { statement ->
+            statement.execute('create table item (id int primary key, revision int)')
+            statement.executeUpdate('insert into item values (1, 0)')
+         }
+      }
+      def command = new StaleUpdateCommand(tx: tx, url: url)
+
+      when:
+      dispatcher.execute(command)
+
+      then:
+      def error = thrown(ConcurrentModificationException)
+      error.message == 'stale revision'
+      command.reachedEnd
+      !tx.findTransactionStatus().present
+      entryCount() == 0
+      tx.executeRead { status -> revision(status.connection) } == 1
+   }
+
+   private static int revision(Connection connection) {
+      connection.createStatement().withCloseable { statement ->
+         statement.executeQuery('select revision from item where id = 1').withCloseable { rows ->
+            assert rows.next()
+            rows.getInt(1)
+         }
+      }
+   }
+
+   static class StaleUpdateCommand extends AutonomousCommand<Void> {
+      TransactionOperations tx
+      String url
+      boolean reachedEnd
+
+      protected Void execute(AutonomousCommandContext context) {
+         def status = tx.findTransactionStatus().orElseThrow()
+         def expected = MicronautTransactionsSpec.revision(status.connection)
+         context.execute(new StoreCommand(tx: tx))
+         // Bypass the transaction-bound datasource proxy for the competing writer.
+         DriverManager.getConnection(url, 'sa', '').withCloseable { connection ->
+            connection.createStatement().withCloseable { statement ->
+               assert statement.executeUpdate('update item set revision = revision + 1 where id = 1') == 1
+            }
+         }
+         status.registerSynchronization(new VersionedUpdate(connection: status.connection, expected: expected))
+         reachedEnd = true
+         return null
+      }
+   }
+
+   // JDBC has no automatic version check. Delay the conditional update until commit.
+   static class VersionedUpdate implements TransactionSynchronization {
+      Connection connection
+      int expected
+
+      @Override
+      void beforeCommit(boolean readOnly) {
+         def sql = 'update item set revision = revision + 1 where id = 1 and revision = ?'
+         connection.prepareStatement(sql).withCloseable { statement ->
+            statement.setInt(1, expected)
+            if (statement.executeUpdate() == 0) throw new ConcurrentModificationException('stale revision')
+         }
       }
    }
 }
