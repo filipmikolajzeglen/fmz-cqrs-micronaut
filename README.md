@@ -83,7 +83,7 @@ var result = dispatcher.withContext(execution).execute(command);
 context.afterCommit(() -> notifications.confirm(contexts.current().require(CORRELATION_ID)));
 ```
 
-The injected dispatcher, nested queries and DTO assemblers share the same thread scope. Use `context.with(LOCALE, Locale.ENGLISH).perform(query, strategy)` for a temporary override. A callback sees the correlation ID from registration. The locale stays local. The same filtering applies to `dispatcher.afterCommit` and the injected `AfterCommit`. An external transaction can commit later. Rollback discards all actions. The prior scope is restored on failure. There is no automatic propagation to other threads or the message broker.
+The injected dispatcher, nested queries and DTO assemblers share the same thread scope. Use `context.with(LOCALE, Locale.ENGLISH).perform(query, strategy)` for a temporary override. A callback sees the correlation ID from registration. The locale stays local. The same filtering applies to `dispatcher.afterCommit` and the injected `AfterCommit`. An external transaction can commit later. Rollback discards all actions. The prior scope is restored on failure. Other threads start independently. Messaging uses explicit Outbox and Inbox policies.
 
 [Core API](https://github.com/filipmikolajzeglen/fmz-cqrs-core#execution-context) · [MicronautTransactionsSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/micronaut/MicronautTransactionsSpec.groovy)
 
@@ -146,7 +146,7 @@ import com.filipmikolajzeglen.cqrs.persistence.outbox.OutboxSender;
 record NotificationSender(NotificationClient client) implements OutboxSender {
    @Override
    public void send(OutboxMessage message) throws Exception {
-      client.sendAndWait(message.id(), message.topic(), message.payload());
+      client.sendAndWait(message.id(), message.topic(), message.payload(), message.metadata());
    }
 }
 ```
@@ -165,7 +165,7 @@ import com.filipmikolajzeglen.cqrs.persistence.outbox.OutboxContext;
 @Singleton
 OutboxContext outboxContext()
 {
-   return OutboxContext.of(CORRELATION_ID);
+   return OutboxContext.of(CORRELATION_ID).withCausationId();
 }
 ```
 
@@ -173,7 +173,27 @@ Both raw messages and typed events capture the selected values in the business t
 
 ## Transactional Inbox
 
-Install [fmz/inbox.sql](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence/blob/master/src/main/resources/fmz/inbox.sql) on the consumer database (PostgreSQL or H2 with `MODE=PostgreSQL`). The JPA integration provides `ProcessInboxMessageCommandExecutor` even when the Outbox worker is off. For an existing local command use `dispatcher.execute(ProcessInboxMessageCommand.of("creation-log", message.id(), command))`.
+Install [fmz/inbox.sql](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence/blob/master/src/main/resources/fmz/inbox.sql) on the consumer database (PostgreSQL or H2 with `MODE=PostgreSQL`). The JPA integration provides `ProcessInboxMessageCommandExecutor` even when the Outbox worker is off. For an existing local command use `dispatcher.execute(ProcessInboxMessageCommand.of("creation-log", message, command))`.
+
+### Restore delivery metadata
+
+Define one receiver policy in a `@Factory` class. The JPA integration applies it to typed events and raw Inbox commands. Without this bean only the delivery ID and local subscriber ID are set. Use the same `CORRELATION_ID` constant as in the execution context example.
+
+```java
+import com.filipmikolajzeglen.cqrs.persistence.inbox.InboxContext;
+```
+
+```java
+@Singleton
+InboxContext inboxContext()
+{
+   return InboxContext.of(CORRELATION_ID, InboxContext.CAUSATION_ID);
+}
+```
+
+Read `contexts.current().find(CORRELATION_ID)` and `contexts.current().require(InboxContext.MESSAGE_ID)` in your factory or executor. Each delivery gets a fresh scope before the interceptors. The caller's scope returns on success, duplicate or failure. Pass the entire envelope for raw messages. The overload taking only a UUID has no incoming attributes.
+
+`KafkaOutboxSender` sends stored values in `fmz-metadata`. `KafkaInbox.receive` validates the header. Check the export policy for existing queued messages before upgrading. With `withCausationId()` each child carries its immediate parent's UUID as `causationId`. See [types, limits and examples](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence#incoming-execution-context).
 
 ### Typed events
 

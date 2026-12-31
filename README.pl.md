@@ -82,7 +82,7 @@ var result = dispatcher.withContext(execution).execute(command);
 context.afterCommit(() -> notifications.confirm(contexts.current().require(CORRELATION_ID)));
 ```
 
-Wstrzyknięty dispatcher, zagnieżdżone zapytania i assemblery DTO korzystają z jednego zakresu na wątku. Użyj `context.with(LOCALE, Locale.ENGLISH).perform(query, strategy)`, aby tymczasowo zmienić język. Po zatwierdzeniu dostępny jest identyfikator korelacji z chwili rejestracji. Język pozostaje lokalny. Te same zasady dotyczą `dispatcher.afterCommit` i wstrzykniętego `AfterCommit`. Zewnętrzna transakcja może zatwierdzić się później. Wycofanie odrzuca akcje. Po błędzie wraca poprzedni zakres. Przekazywanie do innych wątków i brokera nie odbywa się automatycznie.
+Wstrzyknięty dispatcher, zagnieżdżone zapytania i assemblery DTO korzystają z jednego zakresu na wątku. Użyj `context.with(LOCALE, Locale.ENGLISH).perform(query, strategy)`, aby tymczasowo zmienić język. Po zatwierdzeniu dostępny jest identyfikator korelacji z chwili rejestracji. Język pozostaje lokalny. Te same zasady dotyczą `dispatcher.afterCommit` i wstrzykniętego `AfterCommit`. Zewnętrzna transakcja może zatwierdzić się później. Wycofanie odrzuca akcje. Po błędzie wraca poprzedni zakres. Inne wątki mają oddzielne zakresy. Wymianą metadanych sterują osobne ustawienia Outboxa i Inboxa.
 
 [API Core](https://github.com/filipmikolajzeglen/fmz-cqrs-core/blob/master/README.pl.md#kontekst-wykonania) · [MicronautTransactionsSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/micronaut/MicronautTransactionsSpec.groovy)
 
@@ -145,7 +145,7 @@ import com.filipmikolajzeglen.cqrs.persistence.outbox.OutboxSender;
 record NotificationSender(NotificationClient client) implements OutboxSender {
    @Override
    public void send(OutboxMessage message) throws Exception {
-      client.sendAndWait(message.id(), message.topic(), message.payload());
+      client.sendAndWait(message.id(), message.topic(), message.payload(), message.metadata());
    }
 }
 ```
@@ -164,7 +164,7 @@ import com.filipmikolajzeglen.cqrs.persistence.outbox.OutboxContext;
 @Singleton
 OutboxContext outboxContext()
 {
-   return OutboxContext.of(CORRELATION_ID);
+   return OutboxContext.of(CORRELATION_ID).withCausationId();
 }
 ```
 
@@ -172,7 +172,27 @@ Zwykłe wiadomości i typowane zdarzenia zapisują wybrane wartości w transakcj
 
 ## Transactional Inbox
 
-Wykonaj [fmz/inbox.sql](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence/blob/master/src/main/resources/fmz/inbox.sql) w bazie odbiorcy (PostgreSQL lub H2 z `MODE=PostgreSQL`). Integracja JPA udostępnia `ProcessInboxMessageCommandExecutor` także przy wyłączonej wysyłce z Outboxa. Gotową komendę możesz przekazać przez `dispatcher.execute(ProcessInboxMessageCommand.of("creation-log", message.id(), command))`.
+Wykonaj [fmz/inbox.sql](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence/blob/master/src/main/resources/fmz/inbox.sql) w bazie odbiorcy (PostgreSQL lub H2 z `MODE=PostgreSQL`). Integracja JPA udostępnia `ProcessInboxMessageCommandExecutor` także przy wyłączonej wysyłce z Outboxa. Gotową komendę możesz przekazać przez `dispatcher.execute(ProcessInboxMessageCommand.of("creation-log", message, command))`.
+
+### Odtwarzanie metadanych dostawy
+
+W klasie `@Factory` zdefiniuj jedną konfigurację odbiorcy. Integracja JPA stosuje ją do typowanych zdarzeń i zwykłych komend Inboxa. Bez tego beana dostępne są tylko UUID wiadomości i lokalny identyfikator odbiorcy. Użyj klucza `CORRELATION_ID` z przykładu kontekstu wykonania.
+
+```java
+import com.filipmikolajzeglen.cqrs.persistence.inbox.InboxContext;
+```
+
+```java
+@Singleton
+InboxContext inboxContext()
+{
+   return InboxContext.of(CORRELATION_ID, InboxContext.CAUSATION_ID);
+}
+```
+
+W fabryce lub executorze odczytuj `contexts.current().find(CORRELATION_ID)` i `contexts.current().require(InboxContext.MESSAGE_ID)`. Każda dostawa otwiera własny zakres przed interceptorami. Po sukcesie, duplikacie lub błędzie wraca kontekst wywołującego. Dla zwykłej wiadomości przekaż całą kopertę. Wariant z samym UUID nie przenosi atrybutów.
+
+`KafkaOutboxSender` wysyła zapisane wartości w `fmz-metadata`. `KafkaInbox.receive` sprawdza poprawność nagłówka. Przed aktualizacją sprawdź reguły eksportu dla oczekujących wiadomości. Z `withCausationId()` każda wiadomość potomna otrzymuje w `causationId` UUID bezpośredniego poprzednika. Zobacz [typy, limity i przykłady](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence/blob/master/README.pl.md#kontekst-odebranej-wiadomości).
 
 ### Typowane zdarzenia
 

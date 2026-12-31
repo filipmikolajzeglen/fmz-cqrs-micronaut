@@ -11,6 +11,7 @@ import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseSuperCommandExec
 import com.filipmikolajzeglen.cqrs.persistence.event.EventCodec;
 import com.filipmikolajzeglen.cqrs.persistence.event.EventPublishCommandExecutor;
 import com.filipmikolajzeglen.cqrs.persistence.event.EventReceiveCommandExecutor;
+import com.filipmikolajzeglen.cqrs.persistence.inbox.InboxContext;
 import com.filipmikolajzeglen.cqrs.persistence.inbox.ProcessInboxMessageCommandExecutor;
 import com.filipmikolajzeglen.cqrs.persistence.outbox.EnqueueMessageCommandExecutor;
 import com.filipmikolajzeglen.cqrs.persistence.outbox.OutboxContext;
@@ -68,9 +69,10 @@ public class MicronautPersistenceModuleConfiguration
     }
 
     @Singleton
-    public ProcessInboxMessageCommandExecutor processInboxMessageCommandExecutor(EntityManager entityManager)
+    public ProcessInboxMessageCommandExecutor processInboxMessageCommandExecutor(EntityManager entityManager,
+          Optional<InboxContext> inbox)
     {
-        return new ProcessInboxMessageCommandExecutor(entityManager);
+        return new ProcessInboxMessageCommandExecutor(entityManager, inbox.orElseGet(InboxContext::of));
     }
 
     @Singleton
@@ -87,12 +89,13 @@ public class MicronautPersistenceModuleConfiguration
     }
 
     @Singleton
-    EventReceiveCommandExecutor eventReceiveCommandExecutor(EventCodec codec, BeanContext beans)
+    EventReceiveCommandExecutor eventReceiveCommandExecutor(EventCodec codec, BeanContext beans,
+          Optional<InboxContext> inbox)
     {
         // Programmatic singletons lack the generic metadata Micronaut uses for list injection.
         var subscriptions = new ArrayList<EventSubscription<?>>();
         beans.getBeansOfType(EventSubscription.class).forEach(subscriptions::add);
-        return new EventReceiveCommandExecutor(codec, subscriptions);
+        return new EventReceiveCommandExecutor(codec, subscriptions, inbox.orElseGet(InboxContext::of));
     }
 
     @Singleton
