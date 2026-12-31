@@ -62,6 +62,30 @@ if (first.hasNext()) {
 }
 ```
 
+## Kontekst wykonania
+
+Micronaut rejestruje wspólny `ExecutionContextProvider` dla dispatchera i interceptora transakcji. Wstrzyknij go do singletonu jako `contexts` i wywołuj `contexts.current()` podczas obsługi operacji. Klucze i metadane pochodzą z pakietu `com.filipmikolajzeglen.cqrs.core`.
+
+Pierwsze dwa fragmenty definiują klucze i uruchamiają komendę. Trzeci rejestruje lokalną akcję wewnątrz komendy transakcyjnej. `notifications` oznacza serwis powiadomień aplikacji.
+
+```java
+static final ContextKey<UUID> CORRELATION_ID = ContextKey.forAfterCommit("correlationId", UUID.class);
+static final ContextKey<Locale> LOCALE = ContextKey.of("locale", Locale.class);
+```
+
+```java
+var execution = ExecutionContext.empty().with(CORRELATION_ID, requestId).with(LOCALE, locale);
+var result = dispatcher.withContext(execution).execute(command);
+```
+
+```java
+context.afterCommit(() -> notifications.confirm(contexts.current().require(CORRELATION_ID)));
+```
+
+Wstrzyknięty dispatcher, zagnieżdżone zapytania i assemblery DTO korzystają z jednego zakresu na wątku. Użyj `context.with(LOCALE, Locale.ENGLISH).perform(query, strategy)`, aby tymczasowo zmienić język. Po zatwierdzeniu dostępny jest identyfikator korelacji z chwili rejestracji. Język pozostaje lokalny. Te same zasady dotyczą `dispatcher.afterCommit` i wstrzykniętego `AfterCommit`. Zewnętrzna transakcja może zatwierdzić się później. Wycofanie odrzuca akcje. Po błędzie wraca poprzedni zakres. Przekazywanie do innych wątków i brokera nie odbywa się automatycznie.
+
+[API Core](https://github.com/filipmikolajzeglen/fmz-cqrs-core/blob/master/README.pl.md#kontekst-wykonania) · [MicronautTransactionsSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/micronaut/MicronautTransactionsSpec.groovy)
+
 ## Transakcje i JPA
 
 Bean `TransactionOperations` włącza oba interceptory transakcyjne. Komenda rozpoczyna transakcję zapisu lub dołącza do trwającej. Samodzielne zapytanie żąda trybu tylko do odczytu. Zapytanie zagnieżdżone korzysta z transakcji wywołującej komendy. Każde wywołanie przechodzi przez interceptory. Awaria zewnętrznej komendy może więc wycofać zmiany operacji wewnętrznych. Bez menedżera FMZ nie otwiera transakcji. Rejestruj własne beany `CommandInterceptor` lub `QueryInterceptor` z określoną kolejnością.

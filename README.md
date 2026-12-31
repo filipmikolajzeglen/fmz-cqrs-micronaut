@@ -63,6 +63,30 @@ if (first.hasNext()) {
 }
 ```
 
+## Execution context
+
+Micronaut registers one `ExecutionContextProvider` for the dispatcher and its transaction interceptor. Inject it as `contexts` in a singleton and call `contexts.current()` during execution. Keys and metadata are in `com.filipmikolajzeglen.cqrs.core`.
+
+The first two snippets define keys and start a command. The third registers a local action inside a transactional command. Here `notifications` is the application's notification service.
+
+```java
+static final ContextKey<UUID> CORRELATION_ID = ContextKey.forAfterCommit("correlationId", UUID.class);
+static final ContextKey<Locale> LOCALE = ContextKey.of("locale", Locale.class);
+```
+
+```java
+var execution = ExecutionContext.empty().with(CORRELATION_ID, requestId).with(LOCALE, locale);
+var result = dispatcher.withContext(execution).execute(command);
+```
+
+```java
+context.afterCommit(() -> notifications.confirm(contexts.current().require(CORRELATION_ID)));
+```
+
+The injected dispatcher, nested queries and DTO assemblers share the same thread scope. Use `context.with(LOCALE, Locale.ENGLISH).perform(query, strategy)` for a temporary override. A callback sees the correlation ID from registration. The locale stays local. The same filtering applies to `dispatcher.afterCommit` and the injected `AfterCommit`. An external transaction can commit later. Rollback discards all actions. The prior scope is restored on failure. There is no automatic propagation to other threads or the message broker.
+
+[Core API](https://github.com/filipmikolajzeglen/fmz-cqrs-core#execution-context) · [MicronautTransactionsSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/micronaut/MicronautTransactionsSpec.groovy)
+
 ## Transactions and JPA
 
 A `TransactionOperations` bean activates both transaction interceptors. A top-level command opens or joins a write transaction. A standalone query requests read-only mode. A nested query uses the transaction of the calling command. Each dispatcher call has its own interceptor chain, so a failed outer command can roll back work done by inner operations. Without a manager FMZ does not start a transaction. Register application interceptors as ordered `CommandInterceptor` or `QueryInterceptor` beans.

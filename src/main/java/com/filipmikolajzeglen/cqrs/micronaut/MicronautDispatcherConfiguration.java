@@ -8,6 +8,7 @@ import com.filipmikolajzeglen.cqrs.core.CommandInterceptor;
 import com.filipmikolajzeglen.cqrs.core.Dispatcher;
 import com.filipmikolajzeglen.cqrs.core.DispatcherDecorator;
 import com.filipmikolajzeglen.cqrs.core.DispatcherRegistry;
+import com.filipmikolajzeglen.cqrs.core.ExecutionContextProvider;
 import com.filipmikolajzeglen.cqrs.core.LoggingCommandInterceptor;
 import com.filipmikolajzeglen.cqrs.core.LoggingQueryInterceptor;
 import com.filipmikolajzeglen.cqrs.core.QueryPerformer;
@@ -39,7 +40,14 @@ public class MicronautDispatcherConfiguration
    }
 
    @Singleton
+   public ExecutionContextProvider executionContextProvider()
+   {
+      return new ExecutionContextProvider();
+   }
+
+   @Singleton
    public Dispatcher dispatcher(
+         ExecutionContextProvider contexts,
          List<CommandExecutor<?, ?>> commandExecutors,
          List<QueryPerformer<?, ?>> queryPerformers,
          List<CommandInterceptor> commandInterceptors,
@@ -54,6 +62,7 @@ public class MicronautDispatcherConfiguration
       List<QueryInterceptor> queries = new ArrayList<>();
       queries.add(new LoggingQueryInterceptor());
       queries.addAll(queryInterceptors);
-      return new DispatcherDecorator(new DispatcherRegistry(commandExecutors, queryPerformers), commands, queries);
+      return new DispatcherDecorator(new DispatcherRegistry(commandExecutors, queryPerformers, Object::getClass, contexts),
+            commands, queries);
    }
 }

@@ -442,4 +442,81 @@ class MicronautTransactionsSpec extends Specification {
       error.message.contains('write transaction')
       events.empty
    }
+
+   static class ReadContextQuery extends AutonomousQuery<String> {
+      ContextKey<String> key
+
+      protected <R> R perform(AutonomousQueryContext context, ResultStrategy<String, R> strategy) {
+         return strategy.expandSingle(context.require(key))
+      }
+   }
+
+   def 'the provider, nested dispatch and afterCommit share a scope up to the owning transaction, rollback=#rollback'() {
+      given:
+      def provider = ctx.getBean(ExecutionContextProvider)
+      def callbacks = ctx.getBean(AfterCommit)
+      def key = ContextKey.forAfterCommit('correlation', String)
+      def local = ContextKey.of('session', String)
+      def scope = ExecutionContext.empty().with(key, 'outer').with(local, 'private')
+      def events = []
+      def inner = new WorkCommand(work: { nested ->
+         assert provider.current().require(key) == 'inner'
+         assert nested.require(local) == 'private'
+         assert dispatcher.perform(new ReadContextQuery(key: key), ResultStrategy.single()) == 'inner'
+         callbacks.register {
+            assert provider.current().find(local).empty
+            events << provider.current().require(key)
+         }
+      })
+      def outer = new WorkCommand(work: { command ->
+         command.with(key, 'inner').execute(inner)
+         assert provider.current().require(key) == 'outer'
+         command.afterCommit {
+            assert provider.current().find(local).empty
+            events << provider.current().require(key)
+         }
+      })
+
+      when:
+      provider.runWith(ExecutionContext.empty().with(key, 'caller').with(local, 'unrelated')) {
+         tx.executeWrite { status ->
+            dispatcher.withContext(scope).execute(outer)
+            assert provider.current().require(key) == 'caller'
+            assert events.empty
+            if (rollback) status.setRollbackOnly()
+            return null
+         }
+         assert provider.current().require(key) == 'caller'
+         assert provider.current().require(local) == 'unrelated'
+      }
+
+      then:
+      events == (rollback ? [] : ['inner', 'outer'])
+      provider.current().find(key).empty
+      provider.current().find(local).empty
+
+      where:
+      rollback << [true, false]
+   }
+
+   def 'a failed afterCommit callback cannot leave metadata on the next request'() {
+      given:
+      def provider = ctx.getBean(ExecutionContextProvider)
+      def key = ContextKey.forAfterCommit('request', String)
+      def failure = new IllegalStateException('failed callback')
+
+      when:
+      dispatcher.withContext(ExecutionContext.empty().with(key, 'root')).execute(new WorkCommand(work: { command ->
+         command.with(key, 'callback').afterCommit {
+            assert provider.current().require(key) == 'callback'
+            throw failure
+         }
+      }))
+
+      then:
+      def error = thrown(AfterCommitException)
+      error.cause.is(failure)
+      provider.current().find(key).empty
+      dispatcher.execute(new WorkCommand(work: { command -> assert command.find(key).empty })) == null
+   }
 }

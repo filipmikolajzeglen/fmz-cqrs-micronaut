@@ -2,6 +2,7 @@ package com.filipmikolajzeglen.cqrs.micronaut;
 
 import com.filipmikolajzeglen.cqrs.core.Command;
 import com.filipmikolajzeglen.cqrs.core.CommandInvocation;
+import com.filipmikolajzeglen.cqrs.core.ExecutionContextProvider;
 import com.filipmikolajzeglen.cqrs.core.TransactionalCommandInterceptor;
 import io.micronaut.context.annotation.Requires;
 import io.micronaut.transaction.TransactionOperations;
@@ -20,8 +21,10 @@ public class MicronautTransactionalCommandInterceptor extends TransactionalComma
 {
    private final Provider<TransactionOperations<?>> transactions;
 
-   public MicronautTransactionalCommandInterceptor(Provider<TransactionOperations<?>> transactions)
+   public MicronautTransactionalCommandInterceptor(Provider<TransactionOperations<?>> transactions,
+         ExecutionContextProvider contexts)
    {
+      super(contexts);
       this.transactions = transactions;
    }
 
