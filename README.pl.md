@@ -105,6 +105,27 @@ W komendzie transakcyjnej wywołania `context.afterCommit(action)`, `dispatcher.
 
 Akcje wykonują się synchronicznie w kolejności rejestracji. Jeśli akcja zgłosi wyjątek, kod zatwierdzający transakcję otrzyma `AfterCommitException`, a dalsze akcje zostaną pominięte. Zapis w bazie już się powiódł. Unikaj ponawiania całej komendy. Kolejny zapis wymaga osobnej transakcji. Jeśli dostarczenie wiadomości musi przetrwać awarię procesu, zastosuj transactional outbox. Testy [MicronautTransactionsSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/micronaut/MicronautTransactionsSpec.groovy) sprawdzają widoczność zapisu z drugiego połączenia, zatwierdzenie i wycofanie.
 
+## Transactional Outbox
+
+1. Wykonaj [fmz/outbox.sql](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence/blob/master/src/main/resources/fmz/outbox.sql) w tym samym schemacie co tabele biznesowe. Użyj jednej jednostki trwałości JPA z lokalnymi transakcjami (`RESOURCE_LOCAL`).
+2. W komendzie wywołaj `context.execute(EnqueueMessageCommand.of("example-entity.created.v1", saved.getId().toString()))`. Zaimportuj `EnqueueMessageCommand` z `com.filipmikolajzeglen.cqrs.persistence.outbox`. Moduł JPA rejestruje executor tej komendy. Zapis wiadomości wykonaj w transakcji biznesowej, przed `afterCommit`.
+3. Na instancji wysyłającej zarejestruj jeden bean nadawcy i ustaw `fmz.cqrs.outbox.enabled=true`. W przykładzie `NotificationClient` oznacza klienta Twojej usługi. Zakończ metodę po potwierdzeniu odbioru, przy błędzie zgłoś wyjątek, a UUID wykorzystaj do rozpoznawania duplikatów.
+
+```java
+import com.filipmikolajzeglen.cqrs.persistence.outbox.OutboxMessage;
+import com.filipmikolajzeglen.cqrs.persistence.outbox.OutboxSender;
+
+@Singleton
+record NotificationSender(NotificationClient client) implements OutboxSender {
+   @Override
+   public void send(OutboxMessage message) throws Exception {
+      client.sendAndWait(message.id(), message.topic(), message.payload());
+   }
+}
+```
+
+Micronaut uruchamia wysyłkę przy starcie aplikacji i zatrzymuje ją przy zamykaniu. Przy wyłączonym odpytywaniu (domyślnie) producent nadal może zapisywać wiadomości. Odstęp między próbami po błędzie rośnie wykładniczo od sekundy do pięciu minut. Domyślnie liczba prób jest nieograniczona. Ustaw limit czasu wysyłki krótszy od okresu rezerwacji. Po awarii wiadomość może trafić do odbiorcy ponownie. Zobacz [ustawienia i wznawianie wysyłki](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence/blob/master/README.pl.md#transactional-outbox) oraz [MicronautOutboxSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/micronaut/MicronautOutboxSpec.groovy).
+
 ## Walidacja i JSON
 
 Bean `jakarta.validation.Validator` włącza jeden `ValidationInterceptor` przed interceptorami transakcyjnymi FMZ. Naruszenie reguły powoduje `ConstraintViolationException`. Własny interceptor tego typu zastępuje domyślny. Bez walidatora dispatcher pomija ten krok. Testy wykorzystują Hibernate Validator i ekstraktory wartości FMZ.

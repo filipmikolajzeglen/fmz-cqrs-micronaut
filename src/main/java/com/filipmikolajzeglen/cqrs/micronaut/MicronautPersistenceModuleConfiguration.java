@@ -4,10 +4,17 @@ import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseCommandExecutor;
 import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseProjectionQueryPerformer;
 import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseQueryPerformer;
 import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseSuperCommandExecutor;
+import com.filipmikolajzeglen.cqrs.persistence.outbox.EnqueueMessageCommandExecutor;
+import com.filipmikolajzeglen.cqrs.persistence.outbox.OutboxSender;
+import com.filipmikolajzeglen.cqrs.persistence.outbox.OutboxSettings;
+import com.filipmikolajzeglen.cqrs.persistence.outbox.OutboxWorker;
+import io.micronaut.context.annotation.Bean;
 import io.micronaut.context.annotation.Factory;
 import io.micronaut.context.annotation.Requires;
+import io.micronaut.context.env.Environment;
 import jakarta.inject.Singleton;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.EntityManagerFactory;
 
 /**
  * Micronaut factory for registering CQRS persistence components as singleton beans.
@@ -47,6 +54,21 @@ public class MicronautPersistenceModuleConfiguration
     public DatabaseProjectionQueryPerformer<?, ?> databaseProjectionQueryPerformer(EntityManager entityManager)
     {
         return new DatabaseProjectionQueryPerformer<>(entityManager);
+    }
+
+    @Singleton
+    public EnqueueMessageCommandExecutor enqueueMessageCommandExecutor(EntityManager entityManager)
+    {
+        return new EnqueueMessageCommandExecutor(entityManager);
+    }
+
+    @Bean(preDestroy = "close")
+    @Singleton
+    @Requires(property = OutboxSettings.ENABLED, value = "true")
+    OutboxWorker outboxWorker(EntityManagerFactory factory, OutboxSender sender, Environment environment)
+    {
+        return new OutboxWorker(factory, sender,
+              OutboxSettings.from(key -> environment.getProperty(key, String.class).orElse(null)));
     }
 
     @Singleton

@@ -106,6 +106,27 @@ From a transactional command, `context.afterCommit(action)`, `dispatcher.afterCo
 
 Actions run synchronously in registration order. If an action throws an exception, the caller committing the transaction receives `AfterCommitException` and later actions are skipped. The database write has succeeded. Avoid retrying the command. Use a separate transaction for additional database writes, and a transactional outbox when delivery must survive a process crash. [MicronautTransactionsSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/micronaut/MicronautTransactionsSpec.groovy) checks visibility from a second connection and both commit and rollback.
 
+## Transactional outbox
+
+1. Install [fmz/outbox.sql](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence/blob/master/src/main/resources/fmz/outbox.sql) in the same schema as the business data. Use the same resource-local JPA persistence unit for all operations.
+2. Inside the command call `context.execute(EnqueueMessageCommand.of("example-entity.created.v1", saved.getId().toString()))`. Import `EnqueueMessageCommand` from `com.filipmikolajzeglen.cqrs.persistence.outbox`. The JPA module registers its executor. Keep the enqueue inside the transaction, before `afterCommit`.
+3. On a delivery instance register one sender and set `fmz.cqrs.outbox.enabled=true`. `NotificationClient` below stands for your own client. Return after acknowledgement, throw on failure and use the UUID for deduplication.
+
+```java
+import com.filipmikolajzeglen.cqrs.persistence.outbox.OutboxMessage;
+import com.filipmikolajzeglen.cqrs.persistence.outbox.OutboxSender;
+
+@Singleton
+record NotificationSender(NotificationClient client) implements OutboxSender {
+   @Override
+   public void send(OutboxMessage message) throws Exception {
+      client.sendAndWait(message.id(), message.topic(), message.payload());
+   }
+}
+```
+
+Micronaut starts the worker with the application and closes it on shutdown. With polling off (the default), a producer can still enqueue. The worker retries failed delivery with exponential backoff from 1 second to 5 minutes, with no attempt limit by default. Keep the sender timeout shorter than the lease. A crash can cause redelivery. See the [settings and recovery guide](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence#transactional-outbox) and [MicronautOutboxSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/micronaut/MicronautOutboxSpec.groovy).
+
 ## Validation and JSON
 
 A `jakarta.validation.Validator` bean enables a single `ValidationInterceptor` before the FMZ transaction interceptors. A violation raises `ConstraintViolationException`. Supplying your own interceptor of that type replaces the default. Without a validator the dispatcher skips this check. The tests use Hibernate Validator with the FMZ value extractors.
