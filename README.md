@@ -15,7 +15,7 @@ Inject `Dispatcher` to run commands and queries. The adapter discovers `CommandE
 </dependency>
 ```
 
-Use Java 21 and `com.filipmikolajzeglen:fmz-parent:2.0.4`. For local snapshots install the matching dependencies with `mvn clean install` first. If you use GitHub Packages, configure credentials outside the repository. Set the repository URL to the owner and repository hosting the package. The following examples configure Maven and Gradle.
+Use Java 21 and `com.filipmikolajzeglen:fmz-parent:2.0.3`. For local snapshots install the matching dependencies with `mvn clean install` first. If you use GitHub Packages, configure credentials outside the repository. Set the repository URL to the owner and repository hosting the package. The following examples configure Maven and Gradle.
 
 ```xml
 <repositories>
@@ -283,3 +283,18 @@ Initialize missing properties to `Input.omitted()` or `Choice.useDefault()`. JSO
 ## Tests
 
 [MicronautTransactionsSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/micronaut/MicronautTransactionsSpec.groovy) · [MicronautValidationSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/micronaut/MicronautValidationSpec.groovy) · [MicronautValuesSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/micronaut/MicronautValuesSpec.groovy) · [MicronautOutboxSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/micronaut/MicronautOutboxSpec.groovy) · [MicronautInboxSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/micronaut/MicronautInboxSpec.groovy)
+
+## Client API security
+
+To build the adapter locally also install `fmz-assemblers` then `fmz-security`. The dependency on `com.filipmikolajzeglen:fmz-security:1.0.0-SNAPSHOT` is optional for applications. Add it when using client authorization. With `@EnableCqrs`, register a single `ClientSettings` bean with a YAML path, `SecretSource` and internal `ExecutionPolicy`.
+
+```java
+@Singleton // in a @Factory class
+ClientSettings clientSettings() {
+   return new ClientSettings(Path.of("clients.yml"), source, internalPolicy);
+}
+```
+
+The adapter discovers `@ApiOperation` on executors, performers and assemblers, registers `ClientSecurity` as a dispatcher policy and exposes `ClientApi`. Without a settings bean existing dispatch behavior is unchanged. Inject `ClientApi` in the transport adapter, pass the server-matched route and call `execute` or `perform` synchronously. Do not separately register the same internal rule as a global policy rejecting DTOs.
+
+[FMZ Security](https://github.com/filipmikolajzeglen/fmz-security) / [Vault KV v2](https://github.com/filipmikolajzeglen/fmz-security-vault) / [ExampleEntity](https://github.com/filipmikolajzeglen/fmz-cqrs-example)

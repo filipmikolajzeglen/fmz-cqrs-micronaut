@@ -22,7 +22,8 @@ import io.micronaut.context.annotation.Import;
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)
 @Documented
-@Import(classes = {MicronautDispatcherConfiguration.class, MicronautPersistenceModuleConfiguration.class})
+@Import(classes = {MicronautDispatcherConfiguration.class, MicronautPersistenceModuleConfiguration.class,
+      MicronautClientSecurityConfiguration.class})
 public @interface EnableCqrs
 {
 }

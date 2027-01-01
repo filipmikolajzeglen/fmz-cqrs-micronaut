@@ -14,7 +14,7 @@ Wstrzyknij `Dispatcher`, aby wykonywać komendy i zapytania. Adapter odnajduje b
 </dependency>
 ```
 
-Użyj Javy 21 i `com.filipmikolajzeglen:fmz-parent:2.0.4`. Przy lokalnych wersjach SNAPSHOT zainstaluj najpierw zależności przez `mvn clean install`. Jeśli korzystasz z GitHub Packages, skonfiguruj dane dostępowe poza projektem. W adresie wskaż właściciela i repozytorium publikujące pakiet. Poniższe przykłady pokazują konfigurację Mavena i Gradle.
+Użyj Javy 21 i `com.filipmikolajzeglen:fmz-parent:2.0.3`. Przy lokalnych wersjach SNAPSHOT zainstaluj najpierw zależności przez `mvn clean install`. Jeśli korzystasz z GitHub Packages, skonfiguruj dane dostępowe poza projektem. W adresie wskaż właściciela i repozytorium publikujące pakiet. Poniższe przykłady pokazują konfigurację Mavena i Gradle.
 
 ```xml
 <repositories>
@@ -282,3 +282,18 @@ Brakujące właściwości inicjalizuj przez `Input.omitted()` lub `Choice.useDef
 ## Testy
 
 [MicronautTransactionsSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/micronaut/MicronautTransactionsSpec.groovy) · [MicronautValidationSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/micronaut/MicronautValidationSpec.groovy) · [MicronautValuesSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/micronaut/MicronautValuesSpec.groovy) · [MicronautOutboxSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/micronaut/MicronautOutboxSpec.groovy) · [MicronautInboxSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/micronaut/MicronautInboxSpec.groovy)
+
+## Dostęp klientów do API
+
+Do lokalnej kompilacji adaptera zainstaluj też kolejno `fmz-assemblers` i `fmz-security`. Zależność od `com.filipmikolajzeglen:fmz-security:1.0.0-SNAPSHOT` jest opcjonalna dla aplikacji. Dodaj ją do projektu korzystającego z autoryzacji. Przy `@EnableCqrs` zarejestruj jeden bean `ClientSettings`. Jego argumenty to ścieżka do YAML, `SecretSource` i wewnętrzna `ExecutionPolicy`.
+
+```java
+@Singleton // w klasie @Factory
+ClientSettings clientSettings() {
+   return new ClientSettings(Path.of("clients.yml"), source, internalPolicy);
+}
+```
+
+Adapter wykrywa `@ApiOperation` na executorach, performerach i assemblerach, rejestruje `ClientSecurity` jako politykę dispatchera i udostępnia `ClientApi`. Bez beana ustawień pozostaje dotychczasowe działanie. W metodzie transportowej wstrzyknij `ClientApi`, przekazuj trasę rozpoznaną przez serwer i wywołuj synchronicznie `execute` lub `perform`. Nie rejestruj tej samej wewnętrznej reguły jako drugiej globalnej polityki odrzucającej DTO.
+
+[FMZ Security](https://github.com/filipmikolajzeglen/fmz-security) / [Vault KV v2](https://github.com/filipmikolajzeglen/fmz-security-vault) / [ExampleEntity](https://github.com/filipmikolajzeglen/fmz-cqrs-example)
